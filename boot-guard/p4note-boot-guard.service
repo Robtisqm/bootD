@@ -1,0 +1,10 @@
+[Unit]
+Description=p4note boot-deploy guard
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/p4note-boot-guard-check
+
+[Install]
+WantedBy=multi-user.target

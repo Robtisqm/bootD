@@ -1,0 +1,18 @@
+#!/bin/sh
+# Re-install the boot-deploy wrapper if a package upgrade replaced it.
+set -u
+
+SRC=/usr/local/share/p4note-boot-guard/p4note-boot-deploy
+
+[ -f "$SRC" ] || exit 0
+[ -e /usr/bin/boot-deploy ] || exit 0
+
+if ! cmp -s "$SRC" /usr/bin/boot-deploy; then
+    if [ ! -e /usr/bin/boot-deploy.real ]; then
+        cp -a /usr/bin/boot-deploy /usr/bin/boot-deploy.real
+    fi
+    install -m755 "$SRC" /usr/bin/boot-deploy
+    logger -t p4note-boot "boot-deploy guard reinstalled" 2>/dev/null || true
+fi
+
+exit 0

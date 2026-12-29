@@ -1,0 +1,8 @@
+# build artifacts / binary outputs
+artifacts/boot-launcher.img
+artifacts/zImage
+artifacts/dtb
+initramfs/rootfs/etc/dropbear/dropbear_ed25519_host_key
+keyread/keyread
+*.o
+__pycache__/

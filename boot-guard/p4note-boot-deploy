@@ -1,0 +1,29 @@
+#!/bin/sh
+# p4note: keep the launcher in the BOOT partition.
+#
+# mkinitfs/boot-deploy may flash /boot/boot.img to BOOT when a kernel or
+# initramfs package is upgraded. That would replace our launcher, so after
+# the real boot-deploy finishes, put the launcher image back.
+set -u
+
+LAUNCHER=/boot/p4note-launcher.img
+BOOT=/dev/mmcblk0p5
+
+rc=0
+/usr/bin/boot-deploy.real "$@" || rc=$?
+
+# Never touch anything inside a chroot (pmbootstrap builds etc.).
+if [ "$(stat -c %d:%i / 2>/dev/null)" != "$(stat -c %d:%i /proc/1/root/. 2>/dev/null)" ]; then
+    exit "$rc"
+fi
+
+sync
+if [ -b "$BOOT" ] && [ -f "$LAUNCHER" ]; then
+    if dd if="$LAUNCHER" of="$BOOT" bs=1M conv=fsync 2>/dev/null; then
+        logger -t p4note-boot "boot-deploy: launcher restored in BOOT" 2>/dev/null || true
+    else
+        logger -t p4note-boot "boot-deploy: FAILED to restore launcher" 2>/dev/null || true
+    fi
+fi
+
+exit "$rc"

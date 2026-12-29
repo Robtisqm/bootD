@@ -1,0 +1,460 @@
+#!/bin/busybox sh
+# boot - launcher CLI for Drop shell / SSH sessions.
+#   boot | boot -v            list entries (name, location, cmdline, dtb model)
+#   boot -v <target>          verbose info about one target
+#   boot <dir>                boot a store entry directory
+#   boot <name>               resolve by entry name (substring ok)
+#   boot <dev>                list entries on a partition (e.g. mmcblk1p2)
+#   boot <dev>:<path>         boot entry on a partition
+#   boot <dev> <path>         same, two-argument form
+#   boot <file.img>           boot an Android boot image file
+#   boot recovery             PARAM/S-Boot handoff to TWRP (like the menu item)
+#   boot <target> -c <cmdline...>   override kernel cmdline (-c must come last)
+
+PATH=/bin:/sbin:/usr/bin:/usr/sbin
+VERBOSE=0
+CMDLINE_OVERRIDE=""
+
+usage() {
+    cat <<'EOF'
+Usage:
+  boot                    list entries (name, location, cmdline, dtb model)
+  boot -v [target]        verbose info about target (list without target)
+  boot <dir>              boot store entry directory (zImage+initramfs.img+dtb)
+  boot <name>             resolve by entry name (substring ok), e.g. pmos-7.3.8
+  boot <dev>              list entries on a partition (e.g. mmcblk1p2)
+  boot <dev>:<path>       boot entry on a partition
+  boot <dev> <path>       same, two-argument form
+  boot <file.img>         boot Android boot image file
+  boot recovery           ask S-Boot to load TWRP (like the Recovery menu item)
+  boot <target> -c <cmdline...>   override kernel cmdline (-c must come last)
+EOF
+}
+
+read_u32() { dd if="$1" bs=1 skip="$2" count=4 2>/dev/null | od -An -tu4 | tr -d ' \n'; }
+read_hex() { dd if="$1" bs=1 skip="$2" count=4 2>/dev/null | od -An -tx1 | tr -d ' \n'; }
+round_up() { echo $(( (($1 + $2 - 1) / $2) * $2 )); }
+
+fmt_size() {
+    size=${1:-0}
+    if [ "$size" -le 0 ]; then
+        echo "-"
+    elif [ "$size" -ge 1048576 ]; then
+        echo "$((size / 1048576)).$(((size % 1048576) / 104858)) MB"
+    else
+        echo "$((size / 1024)) KB"
+    fi
+}
+
+dtb_model() {
+    [ -f "$1" ] || return 0
+    strings "$1" 2>/dev/null | grep -m1 -i -o "Samsung Galaxy.*" | cut -c1-60
+}
+
+entry_dtb() {
+    if [ -f "$1/dtb" ]; then
+        echo "$1/dtb"
+    elif [ -f "$1/exynos4412-p4note-n8010.dtb" ]; then
+        echo "$1/exynos4412-p4note-n8010.dtb"
+    fi
+}
+
+extract_part() {
+    src="$1"; dst="$2"; off="$3"; size="$4"; page="$5"
+    dd if="$src" of="$dst" bs="$page" skip=$((off / page)) \
+        count=$(((size + page - 1) / page)) 2>/dev/null || return 1
+    truncate -s "$size" "$dst" 2>/dev/null || true
+}
+
+store_dev_label() {
+    awk -v mp="$1" '$2==mp{print $1; exit}' /proc/mounts 2>/dev/null
+}
+
+find_store() {
+    SMNT=""; SDEV=""; SBASE=""
+    for base in /mnt/boot/p4note /mnt/p4note; do
+        if [ -d "$base" ]; then
+            SMNT=/mnt; SBASE=$base; SDEV=$(store_dev_label /mnt)
+            return 0
+        fi
+    done
+    for dev in /dev/mmcblk2p1 /dev/mmcblk2p2 /dev/sda2 /dev/sda1 \
+               /dev/mmcblk1p1 /dev/mmcblk1p2 /dev/mmcblk0p1 /dev/mmcblk0p2; do
+        [ -b "$dev" ] || continue
+        mount -o ro "$dev" /mnt 2>/dev/null || mount "$dev" /mnt 2>/dev/null || continue
+        for base in /mnt/boot/p4note /mnt/p4note; do
+            if [ -d "$base" ]; then
+                SMNT=/mnt; SDEV=$dev; SBASE=$base
+                return 0
+            fi
+        done
+        umount /mnt 2>/dev/null
+    done
+    return 1
+}
+
+entries_on() {
+    for base in "$1/boot/p4note" "$1/p4note"; do
+        [ -d "$base" ] || continue
+        for d in "$base"/*; do
+            [ -d "$d" ] && [ -f "$d/zImage" ] && [ -f "$d/initramfs.img" ] && \
+                echo "$(basename "$d")|$d"
+        done
+    done
+}
+
+entry_cmdline() {
+    if [ -n "$CMDLINE_OVERRIDE" ]; then
+        echo "$CMDLINE_OVERRIDE"
+    elif [ -f "$1/cmdline" ]; then
+        cat "$1/cmdline"
+    else
+        echo "console=tty1"
+    fi
+}
+
+show_entry() {
+    echo "entry:    $1"
+    [ -n "$2" ] && echo "device:   $2"
+    ls -l "$1/zImage" "$1/initramfs.img" 2>/dev/null
+    dtb=$(entry_dtb "$1")
+    echo "dtb:      ${dtb:-none}"
+    [ -n "$dtb" ] && echo "model:    $(dtb_model "$dtb")"
+    echo "cmdline:  $(entry_cmdline "$1")"
+}
+
+list_root() {
+    def="$3"
+    for pass in 1 2; do
+        for e in $(entries_on "$1"); do
+            name=${e%%|*}; dir=${e#*|}
+            if [ "$pass" = 1 ]; then
+                [ "$name" = "$def" ] || continue
+            else
+                [ "$name" = "$def" ] && continue
+            fi
+            mark=" "
+            [ "$name" = "$def" ] && mark="*"
+            printf '%s %-24s %s:%s\n' "$mark" "$name" "$2" "${dir#$1}"
+            printf '    cmdline: %s\n' "$(entry_cmdline "$dir")"
+            m=$(dtb_model "$(entry_dtb "$dir")")
+            [ -n "$m" ] && printf '    model:   %s\n' "$m"
+        done
+    done
+}
+
+list_all() {
+    if find_store; then
+        def=$(head -n1 "$SBASE/default" 2>/dev/null)
+        echo "store: ${SDEV:-?} $SBASE"
+        list_root "$SMNT" "${SDEV:-store}" "$def"
+    else
+        echo "store: not found (no /boot/p4note on any device)"
+    fi
+    echo "- Recovery               PARAM (/dev/mmcblk0p4) -> S-Boot -> /dev/mmcblk0p6"
+    echo "    cmdline: (S-Boot/TWRP own)"
+    echo "- Drop shell (RNDIS)     launcher menu"
+    echo "- Enable SSH (RNDIS)     launcher menu"
+    echo "- Explore boot images... launcher menu (/dev/mmcblk0p12)"
+    echo "- Reboot                 launcher menu"
+    echo "- Power off              launcher menu"
+}
+
+param_env_off() {
+    part=/dev/mmcblk0p4
+    sectors=$(cat /sys/class/block/mmcblk0p4/size 2>/dev/null | tr -d ' \r\n')
+    case "$sectors" in *[!0-9]*|'') sectors=16384 ;; esac
+    size=$((sectors * 512))
+    echo $((size - 1048576))
+}
+
+show_recovery() {
+    echo "entry:    Recovery"
+    echo "via:      PARAM (/dev/mmcblk0p4) int_param[PARAM_REBOOT_MODE]=4 -> S-Boot loads /dev/mmcblk0p6"
+    if [ -b /dev/mmcblk0p4 ]; then
+        env_off=$(param_env_off)
+        echo "env:      offset $env_off, int_param[0] at $((env_off + 512)), current=$(read_hex /dev/mmcblk0p4 $((env_off + 512)))"
+    else
+        echo "PARAM:    /dev/mmcblk0p4 not found"
+    fi
+}
+
+boot_recovery_cli() {
+    part=/dev/mmcblk0p4
+    [ -b "$part" ] || { echo "boot: PARAM partition not found: $part" >&2; exit 1; }
+    env_off=$(param_env_off)
+    mode_off=$((env_off + 512))
+    [ "$env_off" -gt 0 ] || { echo "boot: PARAM too small" >&2; exit 1; }
+    hdr=$(read_hex "$part" "$env_off")
+    [ "$hdr" = "0300feca" ] || { echo "boot: PARAM env magic mismatch ($hdr), refusing" >&2; exit 1; }
+    echo "boot: recovery via PARAM (offset $mode_off)"
+    printf '\004\000\000\000' | dd of="$part" bs=4 seek=$((mode_off / 4)) \
+        conv=notrunc,fsync 2>/dev/null || { echo "boot: PARAM write failed" >&2; exit 1; }
+    sync
+    mode=$(read_hex "$part" "$mode_off")
+    [ "$mode" = "04000000" ] || { echo "boot: PARAM readback mismatch ($mode)" >&2; exit 1; }
+    sync
+    umount /mnt 2>/dev/null
+    umount /run/bootdev 2>/dev/null
+    echo "boot: rebooting into recovery..."
+    reboot -f 2>/dev/null || reboot
+    echo "boot: reboot did not happen" >&2
+    exit 1
+}
+
+boot_entry_cli() {
+    dir=$1
+    kernel="$dir/zImage"
+    initrd="$dir/initramfs.img"
+    dtb=$(entry_dtb "$dir")
+    [ -f "$kernel" ] && [ -f "$initrd" ] || {
+        echo "boot: not an entry dir (need zImage+initramfs.img): $dir" >&2; exit 1; }
+    [ -n "$dtb" ] && [ -f "$dtb" ] || { echo "boot: dtb not found in $dir" >&2; exit 1; }
+    cmdline=$(entry_cmdline "$dir")
+    echo "boot: $dir"
+    echo "cmdline: $cmdline"
+    /sbin/kexec -l "$kernel" --dtb="$dtb" --initrd="$initrd" \
+        --command-line="$cmdline" || { echo "boot: kexec load failed" >&2; exit 1; }
+    sync
+    umount /mnt 2>/dev/null
+    umount /run/bootdev 2>/dev/null
+    echo "boot: executing via kexec..."
+    /sbin/kexec -e
+    echo "boot: kexec -e returned" >&2
+    exit 1
+}
+
+parse_image() {
+    img=$1
+    dd if="$img" of=/run/cli.hdr bs=2048 count=1 2>/dev/null
+    magic=$(dd if=/run/cli.hdr bs=1 count=8 2>/dev/null)
+    [ "$magic" = "ANDROID!" ] || { echo "boot: not an Android boot image: $img" >&2; exit 1; }
+    PAGE=$(read_u32 /run/cli.hdr 36)
+    KSZ=$(read_u32 /run/cli.hdr 8)
+    RSZ=$(read_u32 /run/cli.hdr 16)
+    SSZ=$(read_u32 /run/cli.hdr 24)
+    HV=$(read_u32 /run/cli.hdr 40)
+    [ -n "$PAGE" ] || PAGE=2048
+    [ -n "$KSZ" ] || KSZ=0
+    [ -n "$RSZ" ] || RSZ=0
+    [ -n "$SSZ" ] || SSZ=0
+    [ -n "$HV" ] || HV=0
+    [ "$PAGE" -ge 2048 ] || PAGE=2048
+    { [ "$KSZ" -gt 0 ] && [ "$RSZ" -gt 0 ]; } || {
+        echo "boot: invalid boot image header ($img)" >&2; exit 1; }
+    DTB_SIZE=0
+    DTB_OFF=0
+    after=$((PAGE + $(round_up "$KSZ" "$PAGE") + $(round_up "$RSZ" "$PAGE") + $(round_up "$SSZ" "$PAGE")))
+    if [ "$HV" -ge 1 ]; then
+        rdtbo=$(read_u32 /run/cli.hdr 1632)
+        [ -n "$rdtbo" ] || rdtbo=0
+        after=$((after + $(round_up "$rdtbo" "$PAGE")))
+    fi
+    if [ "$HV" -ge 2 ]; then
+        DTB_SIZE=$(read_u32 /run/cli.hdr 1648)
+        [ -n "$DTB_SIZE" ] || DTB_SIZE=0
+        DTB_OFF=$after
+    fi
+    HDR_CMD=$(dd if=/run/cli.hdr bs=1 skip=64 count=512 2>/dev/null | tr -d '\000' | tr -s ' ' | sed 's/^ *//; s/ *$//')
+}
+
+# Extract kernel/ramdisk (+dtb if any) from $1; sets DTB_FILE or "" (atags).
+extract_image() {
+    parse_image "$1"
+    extract_part "$1" /run/cli.kernel "$PAGE" "$KSZ" "$PAGE" || {
+        echo "boot: cannot read kernel from $1" >&2; exit 1; }
+    roff=$((PAGE + $(round_up "$KSZ" "$PAGE")))
+    extract_part "$1" /run/cli.ramdisk "$roff" "$RSZ" "$PAGE" || {
+        echo "boot: cannot read ramdisk from $1" >&2; exit 1; }
+    DTB_FILE=""
+    DTB_WHERE="none (ATAGS)"
+    if [ "$DTB_SIZE" -gt 0 ]; then
+        extract_part "$1" /run/cli.dtb "$DTB_OFF" "$DTB_SIZE" "$PAGE" || {
+            echo "boot: cannot read dtb from $1" >&2; exit 1; }
+        DTB_FILE=/run/cli.dtb
+        DTB_WHERE="$DTB_SIZE bytes (header)"
+    else
+        zend=$(read_u32 /run/cli.kernel 44)
+        case "$zend" in *[!0-9]*|'') zend=0 ;; esac
+        if [ "$zend" -gt 0 ] && [ "$zend" -lt "$KSZ" ]; then
+            if [ "$(read_hex /run/cli.kernel "$zend")" = "d00dfeed" ]; then
+                fdt_tot=$(printf '%d' "0x$(read_hex /run/cli.kernel $((zend + 4)))" 2>/dev/null || echo 0)
+                case "$fdt_tot" in *[!0-9]*|'') fdt_tot=0 ;; esac
+                if [ "$fdt_tot" -gt 0 ] && [ $((zend + fdt_tot)) -le "$KSZ" ]; then
+                    dd if=/run/cli.kernel of=/run/cli.dtb bs=1 skip="$zend" count="$fdt_tot" 2>/dev/null
+                    DTB_FILE=/run/cli.dtb
+                    DTB_WHERE="$fdt_tot bytes (appended)"
+                fi
+            fi
+        fi
+    fi
+}
+
+image_cmdline() {
+    if [ -n "$CMDLINE_OVERRIDE" ]; then
+        echo "$CMDLINE_OVERRIDE"
+    elif [ -n "$HDR_CMD" ]; then
+        echo "$HDR_CMD"
+    else
+        echo "console=tty1"
+    fi
+}
+
+show_image() {
+    extract_image "$1"
+    echo "image:    $1"
+    echo "size:     $(fmt_size "$(stat -c %s "$1" 2>/dev/null || echo 0)")"
+    echo "header:   v$HV, page $PAGE"
+    echo "kernel:   $KSZ bytes"
+    echo "ramdisk:  $RSZ bytes"
+    echo "dtb:      $DTB_WHERE"
+    [ -n "$DTB_FILE" ] && echo "model:    $(dtb_model "$DTB_FILE")"
+    echo "cmdline:  $(image_cmdline)"
+}
+
+boot_image_cli() {
+    extract_image "$1"
+    cmdline=$(image_cmdline)
+    case "$cmdline" in
+        *androidboot.hardware=*) ;;
+        *) cmdline="$cmdline androidboot.hardware=smdk4x12" ;;
+    esac
+    echo "boot: $1"
+    echo "cmdline: $cmdline"
+    if [ -n "$DTB_FILE" ]; then
+        /sbin/kexec -l /run/cli.kernel --dtb="$DTB_FILE" --initrd=/run/cli.ramdisk \
+            --command-line="$cmdline" || { echo "boot: kexec load failed" >&2; exit 1; }
+    else
+        /sbin/kexec -l /run/cli.kernel --atags --initrd=/run/cli.ramdisk \
+            --command-line="$cmdline" || { echo "boot: kexec load failed" >&2; exit 1; }
+    fi
+    sync
+    umount /mnt 2>/dev/null
+    umount /run/bootdev 2>/dev/null
+    echo "boot: executing via kexec..."
+    /sbin/kexec -e
+    echo "boot: kexec -e returned" >&2
+    exit 1
+}
+
+show_or_boot() {
+    # $1 = resolved path (dir or .img file), $2 = optional device label
+    if [ -d "$1" ]; then
+        if [ "$VERBOSE" = 1 ]; then show_entry "$1" "$2"; else boot_entry_cli "$1"; fi
+    elif [ -f "$1" ]; then
+        if [ "$VERBOSE" = 1 ]; then show_image "$1"; else boot_image_cli "$1"; fi
+    else
+        echo "boot: not found: $1" >&2
+        exit 1
+    fi
+}
+
+mount_dev() {
+    mkdir -p /run/bootdev
+    mountpoint -q /run/bootdev && return 0
+    mount -o ro "$1" /run/bootdev 2>/dev/null || mount "$1" /run/bootdev 2>/dev/null
+}
+
+resolve_name() {
+    found=""
+    for e in $(entries_on "$SMNT"); do
+        name=${e%%|*}; dir=${e#*|}
+        if [ "$name" = "$1" ]; then
+            echo "$dir"
+            return 0
+        fi
+        case "$name" in
+            *"$1"*) [ -z "$found" ] && found=$dir ;;
+        esac
+    done
+    [ -n "$found" ] && echo "$found"
+}
+
+# ---- argument parsing: options anywhere, -c consumes the rest ----
+POS1=""; POS2=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -v) VERBOSE=1; shift ;;
+        -c)
+            shift
+            [ $# -gt 0 ] || { echo "boot: -c needs a cmdline" >&2; usage >&2; exit 2; }
+            CMDLINE_OVERRIDE=$(printf '%s ' "$@")
+            CMDLINE_OVERRIDE=$(echo "$CMDLINE_OVERRIDE" | sed 's/ *$//')
+            set --
+            break ;;
+        -h|--help|help) usage; exit 0 ;;
+        *)
+            if [ -z "$POS1" ]; then
+                POS1=$1
+            elif [ -z "$POS2" ]; then
+                POS2=$1
+            else
+                echo "boot: too many arguments" >&2
+                usage >&2
+                exit 2
+            fi
+            shift ;;
+    esac
+done
+
+T1=$POS1
+T2=$POS2
+
+if [ -z "$T1" ]; then
+    list_all
+    exit 0
+fi
+
+if [ "$T1" = recovery ]; then
+    if [ "$VERBOSE" = 1 ]; then show_recovery; else boot_recovery_cli; fi
+    exit $?
+fi
+
+case "$T1" in
+    *:*)
+        dev=${T1%%:*}; p=${T1#*:}
+        case "$dev" in /dev/*) ;; *) dev=/dev/$dev ;; esac
+        [ -b "$dev" ] || { echo "boot: device not found: $dev" >&2; exit 1; }
+        mount_dev "$dev" || { echo "boot: cannot mount $dev" >&2; exit 1; }
+        case "$p" in /*) ;; *) p=/$p ;; esac
+        show_or_boot "/run/bootdev$p" "$dev"
+        exit $?
+        ;;
+esac
+
+devpath=""
+case "$T1" in
+    /dev/*) devpath=$T1 ;;
+    mmcblk*|sda*|sd[a-z]*|nvme*) devpath=/dev/$T1 ;;
+esac
+if [ -n "$devpath" ] && [ -b "$devpath" ]; then
+    mount_dev "$devpath" || { echo "boot: cannot mount $devpath" >&2; exit 1; }
+    if [ -z "$T2" ]; then
+        list_root /run/bootdev "$devpath" ""
+        exit 0
+    fi
+    case "$T2" in
+        /*) show_or_boot "/run/bootdev$T2" "$devpath" ;;
+        *) show_or_boot "/run/bootdev/$T2" "$devpath" ;;
+    esac
+    exit $?
+fi
+
+if [ -e "$T1" ]; then
+    show_or_boot "$T1" ""
+    exit $?
+fi
+
+find_store || { echo "boot: store not found (no /boot/p4note on any device)" >&2; exit 1; }
+dir=$(resolve_name "$T1")
+[ -n "$dir" ] || {
+    echo "boot: entry not found: $T1" >&2
+    echo "available:" >&2
+    entries_on "$SMNT" | cut -d'|' -f1 >&2
+    exit 1
+}
+if [ "$VERBOSE" = 1 ]; then
+    show_entry "$dir" "$SDEV"
+else
+    boot_entry_cli "$dir"
+fi

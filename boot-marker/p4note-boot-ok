@@ -1,0 +1,18 @@
+#!/bin/sh
+# Mark the current boot as finished.
+#
+# The launcher writes /boot/p4note/pending before kexec. If the target OS
+# reaches multi-user.target, this script records the boot as successful and
+# removes the marker; a leftover marker is shown as "Last boot did not
+# finish" in the launcher menu.
+set -u
+
+D=/boot/p4note
+[ -d "$D" ] || exit 0
+
+name=$(head -n1 "$D/pending" 2>/dev/null || true)
+[ -n "$name" ] || exit 0
+
+printf '%s %s\n' "$name" "$(date '+%Y-%m-%d %H:%M:%S')" >"$D/last-ok"
+rm -f "$D/pending"
+sync

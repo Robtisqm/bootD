@@ -1,0 +1,11 @@
+[Unit]
+Description=Mark the current boot as finished (p4note launcher marker)
+After=local-fs.target
+ConditionPathExists=/boot/p4note/pending
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/p4note-boot-ok
+
+[Install]
+WantedBy=multi-user.target
