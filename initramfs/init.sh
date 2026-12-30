@@ -30,20 +30,37 @@ LOG=/run/launcher.log
 log() { echo "$*" >> "$LOG"; }
 
 ESC=$(printf '\033')
-# 256-colour theme from the UI mockup (p4note-ui.json)
-RESET="${ESC}[0;48;5;235;38;5;231m"
-BG="${ESC}[48;5;235m"
-FG="${ESC}[38;5;231m"
-TITLE="${ESC}[1;48;5;208;38;5;231m"
-SEL="${ESC}[48;5;255;38;5;233m"
-HINT="${ESC}[38;5;246m"
-ACCENT="${ESC}[38;5;81m"
-WARN="${ESC}[38;5;160m"
+# Theme from the UI mockup (p4note-ui.json).  The fbcon console only knows
+# the 16 ANSI colours, so remap a few palette entries to the exact RGB values
+# (Linux console OSC P) and use plain 16-colour SGR codes everywhere.
+set_palette() {
+    printf '%s]P0241f31' "$ESC"   # 0: background #241f31
+    printf '%s]P1e01b24' "$ESC"   # 1: warning    #e01b24
+    printf '%s]P3ff7800' "$ESC"   # 3: title bg   #ff7800
+    printf '%s]P64dd6ff' "$ESC"   # 6: accent     #4dd6ff
+    printf '%s]P7e8ecf5' "$ESC"   # 7: selection  #e8ecf5
+    printf '%s]P88a93a8' "$ESC"   # 8: hint       #8a93a8
+    printf '%s]Pfffffff' "$ESC"   # 15: text      #ffffff
+}
+set_palette
+
+RESET="${ESC}[0;40;97m"
+BG="${ESC}[40m"
+FG="${ESC}[97m"
+TITLE="${ESC}[1;43;97m"
+SEL="${ESC}[47;30m"
+HINT="${ESC}[90m"
+ACCENT="${ESC}[36m"
+WARN="${ESC}[31m"
 
 VERSION="1.26C"
 TITLE_TEXT="[beta] bootD"
 HINT_TEXT="Vol+ / Vol-  select     Power  open / boot"
-RULE=$(printf '%78s' '' | tr ' ' '-')
+COLS=$(stty size 2>/dev/null | awk '{print $2}')
+case "$COLS" in ''|*[!0-9]*) COLS=80 ;; esac
+[ "$COLS" -ge 40 ] || COLS=80
+WIDTH=$((COLS - 1))
+RULE=$(printf "%${WIDTH}s" '' | tr ' ' '-')
 
 clear() { printf '%s%s\033[2J\033[H' "$BG" "$FG"; }
 hide_cursor() { printf '%s\033[?25l' "$ESC"; }
@@ -54,7 +71,7 @@ draw_header() {
     _left=" $TITLE_TEXT"
     _right=""
     [ "$SHOW_VERSION" = 1 ] && _right="$VERSION "
-    _pad=$((78 - ${#_left} - ${#_right}))
+    _pad=$((WIDTH - ${#_left} - ${#_right}))
     [ "$_pad" -lt 0 ] && _pad=0
     printf '%s%s%*s%s%s\n' "$TITLE" "$_left" "$_pad" "" "$_right" "$RESET"
 }

@@ -203,7 +203,8 @@ boot <цель> -c "console=tty1 ..."   # свой cmdline вместо файл
   `#4dd6ff`, светлая подсветка выбранного пункта, таймер 10 с
   («The selected entry will be booted in N s.»), подсказка кнопок
   «Vol+ / Vol-  select     Power  open / boot», внизу устройство/путь,
-  батарея и `Last boot OK`. Цвета через 256-цветный ANSI.
+  батарея и `Last boot OK`. Цвета: 16-цветный ANSI + переопределение
+  палитры через `OSC P` (fbcon не понимает 256-цветные SGR).
   Названия пунктов меню вынесены на карты: `entry.cfg` (`title=...`);
   захардкоженные `pmos-*`/`arch*` из `init.sh` убраны, DTB ищется как
   `dtb` или любой `*.dtb`, модули RNDIS грузятся из
