@@ -8,7 +8,7 @@ partition; the menu then kexecs into any system stored on `/boot/p4note/<name>/`
 Features:
 
 - postmarketOS / Arch entries from `/boot/p4note` or `/p4note` (default from `$STORE/default`);
-- Recovery via PARAM reboot-mode (S-Boot loads TWRP from its PIT address);
+- Recovery via PARAM reboot-mode (S-Boot loads TWRP from LBA 98304);
 - Explore boot images on USERDATA (`ANDROID!` magic, DTB from header v2 / zImage tail / ATAGS);
 - Drop shell / Enable SSH over RNDIS (dropbear + unudhcpd) for debugging;
 - boot-guard and boot-ok marker services to restore/protect the launcher;

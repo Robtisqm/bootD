@@ -1,9 +1,9 @@
 #!/bin/busybox sh
-# p4note boot launcher 1.25A.
+# p4note boot launcher 1.25B.
 #
 # S-Boot loads this kernel + initramfs from BOOT (mmcblk0p5).  The menu can:
 #   - kexec a normal system from /boot/p4note or /p4note
-#   - ask S-Boot (PARAM reboot mode) to load TWRP from RECOVERY (mmcblk0p6)
+#   - ask S-Boot (PARAM reboot mode) to load TWRP from LBA 98304 (8 MiB window in p5)
 #   - scan USERDATA (mmcblk0p12) for Android boot images (ANDROID!)
 #   - bring up USB RNDIS and dropbear for a debug shell
 #
@@ -39,7 +39,7 @@ HINT="${ESC}[90m"
 ACCENT="${ESC}[1;36m"
 WARN="${ESC}[1;31m"
 
-VERSION="1.25A"
+VERSION="1.25B"
 RULE=$(printf '+%s+' "$(printf '%64s' '' | tr ' ' '-')")
 
 clear() { printf '%s%s\033[2J\033[H' "$BG" "$FG"; }
@@ -136,6 +136,7 @@ entry_title() {
     case "$name" in
         pmos-7.3.8*) echo "postmarketOS 7.3.8" ;;
         pmos-7.1.1*) echo "postmarketOS 7.1.1" ;;
+        pmos-stock*) echo "postmarketOS 7.3.8 stock" ;;
         arch*)       echo "Arch Linux ARM" ;;
         *)           echo "$name" ;;
     esac
@@ -273,7 +274,7 @@ build_menu() {
     add_fixed_menu shell "Drop shell (RNDIS)"
     add_fixed_menu ssh "Enable SSH (RNDIS)"
     add_fixed_menu explore "Explore boot images..."
-    add_fixed_menu recovery "Recovery" "mmcblk0p6"
+    add_fixed_menu recovery "Recovery" "LBA 98304"
     add_fixed_menu reboot "Reboot"
     add_fixed_menu poweroff "Power off"
 
@@ -471,9 +472,10 @@ boot_recovery() {
     # S-Boot reads the PARAM env block in the last 1 MiB of mmcblk0p4:
     #   header[0] = 0xCAFE0003, then header[128], then int_param[].
     # int_param[PARAM_REBOOT_MODE=0] = REBOOT_MODE_RECOVERY (4) makes
-    # S-Boot load the TWRP image from mmcblk0p6 with its own ATAGS, so no
-    # kexec/machine-id guessing is involved (the old recovery kernel is
-    # pre-DT and cannot be kexec'd from this DT launcher reliably).
+    # S-Boot load the TWRP image from LBA 98304 (the 8 MiB recovery window
+    # inside BOOT p5) with its own ATAGS, so no kexec/machine-id guessing
+    # is involved (the old recovery kernel is pre-DT and cannot be kexec'd
+    # from this DT launcher reliably).
     part=/dev/mmcblk0p4
     if [ ! -b "$part" ]; then
         show_message "PARAM partition not found" "$part"
@@ -504,7 +506,7 @@ boot_recovery() {
     rule
     printf '  partition: %s (PARAM)\n' "$part"
     printf '  reboot mode: recovery (4)\n'
-    printf '  S-Boot will load TWRP from mmcblk0p6\n'
+    printf '  S-Boot will load TWRP from LBA 98304\n'
     rule
 
     log "recovery: PARAM reboot-mode=4 at offset $mode_off"

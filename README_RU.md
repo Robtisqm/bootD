@@ -9,7 +9,7 @@ S-Boot  ->  BOOT: мини-ядро 7.1.1 + initramfs-меню
                      |
                      +-- kexec -> /boot/p4note/pmos-7.3.8  (основная, дефолт)
                      +-- kexec -> /boot/p4note/pmos-7.1.1  (запасная)
-                     +-- PARAM reboot-mode -> S-Boot -> Recovery (mmcblk0p6)
+                     +-- PARAM reboot-mode -> S-Boot -> Recovery (LBA 98304)
                      +-- kexec -> любой Android boot.img из USERDATA
                      +-- Drop shell / SSH через RNDIS для отладки
 ```
@@ -27,7 +27,7 @@ S-Boot  ->  BOOT: мини-ядро 7.1.1 + initramfs-меню
   с магией `ANDROID!`; образы грузятся как есть (DTB из заголовка v2,
   иначе из хвоста zImage, иначе ATAGS).
 - **Recovery** — пишет в PARAM (mmcblk0p4) `PARAM_REBOOT_MODE=4`
-  и ребутится; TWRP из `mmcblk0p6` грузит сам S-Boot. Раздел не трогается.
+  и ребутится; TWRP с LBA 98304 (8-МиБ окно recovery внутри p5) грузит сам S-Boot. Раздел не трогается.
 - **Reboot** / **Power off** — обычная перезагрузка / выключение из меню.
 
 Размер пункта системы считается по `zImage` + `initramfs.img` + `dtb`
@@ -165,7 +165,7 @@ boot <цель> -c "console=tty1 ..."   # свой cmdline вместо файл
 - **`kexec load failed`** — ядро лаунчера собрано с `SMP=y`; на ARM32
   нужен `SMP=n` (нет `cpu_kill` для exynos) либо патч cpu_kill.
 - **Recovery не стартует** — не совпал magic `0xCAFE0003` в PARAM env
-  (последний 1 МиБ раздела); лаунчер в этом случае ничего не пишет. После переразметки 2026-12-15 старт p6 тот же (212992), размер 64 МиБ: образы recovery >8 МиБ шить только `dd` в `mmcblk0p6` (PIT старого размера может отказать), не Odin/Heimdall.
+  (последний 1 МиБ раздела); лаунчер в этом случае ничего не пишет. S-Boot читает recovery с LBA 98304 (8-МиБ окно внутри p5, начало на 8 МиБ от BOOT), а не из p6; образ recovery должен влезать в эти 8 МиБ.
 - **Android `.img` из Explore не стартует** — нужно ядро лаунчера с патчами
   `machine_kexec` (mach 3765 для ATAGS) и `setup.c` (S-Boot ATAGS в
   `/proc/atags`).
@@ -178,7 +178,7 @@ boot <цель> -c "console=tty1 ..."   # свой cmdline вместо файл
 - pmOS 7.1.1 и pmOS 7.3.8 через kexec: обе стартуют, Phosh/тач/звук/RNDIS
   поднимаются; на 7.3.8 активен по умолчанию (`$STORE/default`).
 - Кнопки Vol+/Vol−/Power, остановка таймера, English UI, тема GRUB-стиля.
-- Recovery через PARAM проверен на железе (S-Boot сам грузит TWRP из p6).
+- Recovery через PARAM проверен на железе (S-Boot сам грузит TWRP с LBA 98304).
 - **2026-12-15**: переразметка GPT из USERDATA (RECOVERY 64 МиБ, CACHE 800 МиБ, USERDATA −112 МиБ и отформатирован начисто по решению владельца); планшет ребутнут и работает (pmOS на новой GPT). Store лаунчера на USERDATA стёрт — первый Explore переиндексирует, флаг debug-ssh и копия образа в `/ud` пропали (образ лежит на ПК и в stage `userdata.img` на SD, md5 `3f4a5e4e…`). Вход в Recovery через меню после переразметки ещё не перепроверен.
   Разбор заголовков boot.img v0/v1/v2 и DTB из хвоста zImage — на реальных образах.
 - Dropbear и unudhcpd проверены под qemu (пароль из initramfs, musl-линковка).
@@ -193,6 +193,9 @@ boot <цель> -c "console=tty1 ..."   # свой cmdline вместо файл
 
 ## Журнал
 
+- **1.25B** — исправлены подписи Recovery (LBA 98304 вместо p6), пункт
+  `pmos-stock` подписан как `postmarketOS 7.3.8 stock`; ядро/initramfs
+  не менялись.
 - **1.25A** — дефолт 7.3.8 первым пунктом, размер в меню, Recovery из p6
   через PARAM + reboot в S-Boot, Explore/индекс USERDATA с лимитом 5 с и папками,
   Drop shell и Enable SSH через RNDIS внутри initramfs.
