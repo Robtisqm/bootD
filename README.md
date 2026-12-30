@@ -1,18 +1,19 @@
-# p4note-launcher
+# bootD
 
-GRUB-style kexec boot menu for the Samsung Galaxy Note 10.1 (GT-N8000/N8010,
+bootD — GRUB-style kexec boot menu for the Samsung Galaxy Note 10.1 (GT-N8000/N8010,
 Exynos 4412). S-Boot boots a minimal 7.1.1 kernel + initramfs from the BOOT
 partition; the menu then kexecs into any system stored on `/boot/p4note/<name>/`
 (zImage + dtb + initramfs + cmdline) without touching the BOOT partition.
 
 Features:
 
-- postmarketOS / Arch entries from `/boot/p4note` or `/p4note` (default from `$STORE/default`);
+- entries from `/boot/p4note` or `/p4note` (default from `$STORE/default`, per-entry title from `entry.cfg`);
 - Recovery via PARAM reboot-mode (S-Boot loads TWRP from LBA 98304);
 - Explore boot images on USERDATA (`ANDROID!` magic, DTB from header v2 / zImage tail / ATAGS);
 - Drop shell / Enable SSH over RNDIS (dropbear + unudhcpd) for debugging;
 - boot-guard and boot-ok marker services to restore/protect the launcher;
-- battery indication in the footer (MAX17042).
+- battery indication in the footer (MAX17042);
+- 256-colour bootD UI (orange header, 10 s countdown, selected-row highlight).
 
 ## Repository layout
 

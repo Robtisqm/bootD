@@ -1,5 +1,5 @@
 #!/bin/busybox sh
-# p4note boot launcher 1.25B.
+# bootD 1.26C boot launcher.
 #
 # S-Boot loads this kernel + initramfs from BOOT (mmcblk0p5).  The menu can:
 #   - kexec a normal system from /boot/p4note or /p4note
@@ -30,29 +30,42 @@ LOG=/run/launcher.log
 log() { echo "$*" >> "$LOG"; }
 
 ESC=$(printf '\033')
-RESET="${ESC}[0m"
-BG="${ESC}[40m"
-FG="${ESC}[37m"
-TITLE="${ESC}[44;97m"
-SEL="${ESC}[30;47m"
-HINT="${ESC}[90m"
-ACCENT="${ESC}[1;36m"
-WARN="${ESC}[1;31m"
+# 256-colour theme from the UI mockup (p4note-ui.json)
+RESET="${ESC}[0;48;5;235;38;5;231m"
+BG="${ESC}[48;5;235m"
+FG="${ESC}[38;5;231m"
+TITLE="${ESC}[1;48;5;208;38;5;231m"
+SEL="${ESC}[48;5;255;38;5;233m"
+HINT="${ESC}[38;5;246m"
+ACCENT="${ESC}[38;5;81m"
+WARN="${ESC}[38;5;160m"
 
-VERSION="1.25B"
-RULE=$(printf '+%s+' "$(printf '%64s' '' | tr ' ' '-')")
+VERSION="1.26C"
+TITLE_TEXT="[beta] bootD"
+HINT_TEXT="Vol+ / Vol-  select     Power  open / boot"
+RULE=$(printf '%78s' '' | tr ' ' '-')
 
 clear() { printf '%s%s\033[2J\033[H' "$BG" "$FG"; }
 hide_cursor() { printf '%s\033[?25l' "$ESC"; }
 show_cursor() { printf '%s\033[?25h' "$ESC"; }
-rule() { printf '%s\n' "$RULE"; }
+rule() { printf '%s%s%s\n' "$HINT" "$RULE" "$RESET"; }
 
-DEFAULT_TIMEOUT=15
+draw_header() {
+    _left=" $TITLE_TEXT"
+    _right=""
+    [ "$SHOW_VERSION" = 1 ] && _right="$VERSION "
+    _pad=$((78 - ${#_left} - ${#_right}))
+    [ "$_pad" -lt 0 ] && _pad=0
+    printf '%s%s%*s%s%s\n' "$TITLE" "$_left" "$_pad" "" "$_right" "$RESET"
+}
+
+DEFAULT_TIMEOUT=10
 SELECTED=1
 REMAINING=$DEFAULT_TIMEOUT
 ARMED=1
 COUNTDOWN_ROW=0
 MENU_N=0
+SHOW_VERSION=1
 
 STORE=""
 STORE_DEV=""
@@ -132,14 +145,17 @@ read_default_entry() {
 }
 
 entry_title() {
-    name=$(basename "$1")
-    case "$name" in
-        pmos-7.3.8*) echo "postmarketOS 7.3.8" ;;
-        pmos-7.1.1*) echo "postmarketOS 7.1.1" ;;
-        pmos-stock*) echo "postmarketOS 7.3.8 stock" ;;
-        arch*)       echo "Arch Linux ARM" ;;
-        *)           echo "$name" ;;
-    esac
+    dir="$1"
+    name=$(basename "$dir")
+    # Entry settings live on the card, GRUB-style: title=... in entry.cfg.
+    # Without a config the directory name is shown as-is.
+    if [ -f "$dir/entry.cfg" ]; then
+        t=$(sed -n 's/^[[:space:]]*title[[:space:]]*=[[:space:]]*//p' "$dir/entry.cfg" 2>/dev/null | head -n1 | tr -d '\r')
+        t=${t#\"}
+        t=${t%\"}
+        [ -n "$t" ] && { echo "$t"; return 0; }
+    fi
+    echo "$name"
 }
 
 dtb_model() {
@@ -160,15 +176,25 @@ battery_info() {
     done
 }
 
+entry_dtb() {
+    dir="$1"
+    if [ -f "$dir/dtb" ]; then
+        echo "$dir/dtb"
+        return 0
+    fi
+    for f in "$dir"/*.dtb; do
+        [ -f "$f" ] || continue
+        echo "$f"
+        return 0
+    done
+}
+
 entry_size() {
     dir="$1"
     size=0
-    for f in zImage initramfs.img dtb exynos4412-p4note-n8010.dtb; do
-        [ -f "$dir/$f" ] || continue
-        if [ "$f" = "exynos4412-p4note-n8010.dtb" ] && [ -f "$dir/dtb" ]; then
-            continue
-        fi
-        s=$(stat -c %s "$dir/$f" 2>/dev/null) || s=0
+    for f in "$dir/zImage" "$dir/initramfs.img" "$(entry_dtb "$dir")"; do
+        [ -f "$f" ] || continue
+        s=$(stat -c %s "$f" 2>/dev/null) || s=0
         size=$((size + s))
     done
     echo "$size"
@@ -248,11 +274,7 @@ add_os_menu() {
     echo "$d" >> /run/menu.path
     echo "$(entry_title "$d")" >> /run/menu.title
     echo "$(fmt_size "$(entry_size_cached "$d")")" >> /run/menu.size
-    if [ "$name" = "$DEFAULT_NAME" ]; then
-        echo "default" >> /run/menu.note
-    else
-        echo "" >> /run/menu.note
-    fi
+    echo "" >> /run/menu.note
 }
 
 build_menu() {
@@ -299,18 +321,17 @@ boot_status_line() {
 
 countdown_line() {
     [ "$COUNTDOWN_ROW" -gt 0 ] || return 0
-    printf '\033[%d;1H\033[K' "$COUNTDOWN_ROW"
+    printf '%s\033[%d;1H\033[K' "$BG" "$COUNTDOWN_ROW"
     [ "$ARMED" = 1 ] || return 0
-    printf ' The highlighted entry will be booted in %s%2d%s s.\n' \
+    printf ' The selected entry will be booted in %s%2d%s s.\n' \
         "$ACCENT" "$REMAINING" "$RESET"
 }
 
 draw_screen() {
     clear
-    printf '%s' "$TITLE"
-    printf '  p4note boot menu %-46s%s\n' "$VERSION" "$RESET"
+    draw_header
     rule
-    printf '%s|%s %-62s %s|%s\n' "$FG" "$RESET" "" "$FG" "$RESET"
+    printf '\n'
 
     titles=""
     notes=""
@@ -324,36 +345,33 @@ draw_screen() {
         title=${titles%%|*}; titles=${titles#*|}
         note=${notes%%|*}; notes=${notes#*|}
         size=${sizes%%|*}; sizes=${sizes#*|}
-        [ ${#title} -gt 34 ] && title=$(echo "$title" | cut -c1-34)
+        [ ${#title} -gt 44 ] && title=$(echo "$title" | cut -c1-44)
         if [ "$i" -eq "$SELECTED" ]; then
-            printf '%s  * %-34s %-9s %8s %s\n' "$SEL" "$title" "$note" "$size" "$RESET"
+            printf '%s  * %-44s %-10s %8s          %s\n' "$SEL" "$title" "$note" "$size" "$RESET"
         else
-            printf '    %-34s %-9s %8s\n' "$title" "$note" "$size"
+            printf '    %-44s %-10s %s%8s%s\n' "$title" "$note" "$HINT" "$size" "$RESET"
         fi
         i=$((i + 1))
     done
 
-    printf '%s|%s %-62s %s|%s\n' "$FG" "$RESET" "" "$FG" "$RESET"
     rule
-    printf ' %sVol+%s / %sVol-%s  select     %sPower%s  open / boot\n' \
-        "$ACCENT" "$RESET" "$ACCENT" "$RESET" "$ACCENT" "$RESET"
-    COUNTDOWN_ROW=$((7 + MENU_N))
+    printf '%s %s%s\n' "$ACCENT" "$HINT_TEXT" "$RESET"
+    COUNTDOWN_ROW=$((6 + MENU_N))
     countdown_line
     rule
     bat=$(battery_info)
-    [ -n "$bat" ] && bat="  $bat"
+    [ -n "$bat" ] && bat="   $bat"
     if [ -n "$STORE" ]; then
-        printf ' %s%s  %s%s%s%s%s\n' "$HINT" "$STORE_DEV" "${STORE#/mnt}" "$RESET" "$ACCENT" "$bat" "$RESET"
+        dev=$(basename "$STORE_DEV" 2>/dev/null)
+        printf ' %s%s  %s%s%s\n' "$HINT" "$dev" "${STORE#/mnt}" "$bat" "$RESET"
     else
-        printf ' %sstore not found%s%s%s%s\n' "$HINT" "$RESET" "$ACCENT" "$bat" "$RESET"
+        printf ' %sstore not found%s\n' "$HINT" "$RESET"
     fi
     boot_status_line
 }
-
 show_message() {
     clear
-    printf '%s' "$TITLE"
-    printf '  p4note boot menu %-46s%s\n' "$VERSION" "$RESET"
+    draw_header
     rule
     printf '| %-62s |\n' "  $1"
     [ -n "$2" ] && printf '| %-62s |\n' "  $2"
@@ -392,15 +410,13 @@ boot_entry() {
     dir="$1"
     kernel="$dir/zImage"
     initrd="$dir/initramfs.img"
-    dtb="$dir/dtb"
-    [ -f "$dtb" ] || dtb="$dir/exynos4412-p4note-n8010.dtb"
+    dtb=$(entry_dtb "$dir")
 
     cmdline="console=tty1"
     [ -f "$dir/cmdline" ] && cmdline=$(cat "$dir/cmdline")
 
     clear
-    printf '%s' "$TITLE"
-    printf '  starting system %-44s%s\n' "" "$RESET"
+    draw_header
     rule
     printf '  %s\n' "$(entry_title "$dir")"
     printf '%s\n' "$FG"
@@ -501,8 +517,7 @@ boot_recovery() {
     fi
 
     clear
-    printf '%s' "$TITLE"
-    printf '  starting recovery %-43s%s\n' "" "$RESET"
+    draw_header
     rule
     printf '  partition: %s (PARAM)\n' "$part"
     printf '  reboot mode: recovery (4)\n'
@@ -586,8 +601,8 @@ boot_image() {
     cmdline=$(dd if=/run/img.hdr bs=1 skip=64 count=512 2>/dev/null | tr -d '\000' | tr -s ' ' | sed 's/^ *//; s/ *$//')
     [ -n "$cmdline" ] || cmdline="console=tty1"
     case "$cmdline" in
-        *console=tty1*) ;;
-        *) cmdline="console=tty1 loglevel=7 $cmdline" ;;
+        *console=*) ;;
+        *) cmdline="console=tty1 $cmdline" ;;
     esac
     case "$cmdline" in
         *androidboot.hardware=*) ;;
@@ -640,8 +655,7 @@ boot_image() {
     fi
 
     clear
-    printf '%s' "$TITLE"
-    printf '  starting boot image %-40s%s\n' "" "$RESET"
+    draw_header
     rule
     printf '  image:     %s\n' "$img"
     printf '  size:      %s\n' "$(fmt_size "$(stat -c %s "$img" 2>/dev/null || echo 0)")"
@@ -689,8 +703,7 @@ boot_image() {
 
 do_reboot() {
     clear
-    printf '%s' "$TITLE"
-    printf '  reboot %-52s%s\n' "" "$RESET"
+    draw_header
     rule
     printf '  Rebooting...\n'
     sync
@@ -702,8 +715,7 @@ do_reboot() {
 
 do_poweroff() {
     clear
-    printf '%s' "$TITLE"
-    printf '  power off %-50s%s\n' "" "$RESET"
+    draw_header
     rule
     printf '  Powering off...\n'
     sync
@@ -725,10 +737,11 @@ setup_rndis() {
     : > /run/rndis.log
     mkdir -p /run/modules
 
-    load_mod configfs /lib/modules/7.1.1-postmarketos-exynos4/kernel/fs/configfs/configfs.ko.gz
-    load_mod libcomposite /lib/modules/7.1.1-postmarketos-exynos4/kernel/drivers/usb/gadget/libcomposite.ko.gz
-    load_mod u_ether /lib/modules/7.1.1-postmarketos-exynos4/kernel/drivers/usb/gadget/function/u_ether.ko.gz
-    load_mod usb_f_rndis /lib/modules/7.1.1-postmarketos-exynos4/kernel/drivers/usb/gadget/function/usb_f_rndis.ko.gz
+    moddir="/lib/modules/$(uname -r)"
+    load_mod configfs "$moddir/kernel/fs/configfs/configfs.ko.gz"
+    load_mod libcomposite "$moddir/kernel/drivers/usb/gadget/libcomposite.ko.gz"
+    load_mod u_ether "$moddir/kernel/drivers/usb/gadget/function/u_ether.ko.gz"
+    load_mod usb_f_rndis "$moddir/kernel/drivers/usb/gadget/function/usb_f_rndis.ko.gz"
 
     mkdir -p /sys/kernel/config
     mount -t configfs configfs /sys/kernel/config 2>/dev/null
@@ -743,8 +756,8 @@ setup_rndis() {
     echo 0x6860 > "$G/idProduct" 2>/dev/null
     mkdir -p "$G/strings/0x409" 2>/dev/null
     echo "Samsung" > "$G/strings/0x409/manufacturer" 2>/dev/null
-    echo "p4note-launcher" > "$G/strings/0x409/serialnumber" 2>/dev/null
-    echo "p4note debug RNDIS" > "$G/strings/0x409/product" 2>/dev/null
+    echo "bootD" > "$G/strings/0x409/serialnumber" 2>/dev/null
+    echo "bootD debug RNDIS" > "$G/strings/0x409/product" 2>/dev/null
     mkdir -p "$G/functions/rndis.usb0" 2>/dev/null
     mkdir -p "$G/configs/c.1/strings/0x409" 2>/dev/null
     echo "RNDIS" > "$G/configs/c.1/strings/0x409/configuration" 2>/dev/null
@@ -800,8 +813,7 @@ start_ssh() {
 
 draw_debug() {
     clear
-    printf '%s' "$TITLE"
-    printf '  p4note debug environment %-37s%s\n' "$VERSION" "$RESET"
+    draw_header
     rule
     printf '| %-62s |\n' "  RNDIS interface: ${RNDIS_IFACE:-?}"
     printf '| %-62s |\n' "  Device address:  172.16.42.1/24"
@@ -815,8 +827,7 @@ draw_debug() {
 
 debug_start() {
     clear
-    printf '%s' "$TITLE"
-    printf '  starting RNDIS %-44s%s\n' "" "$RESET"
+    draw_header
     rule
     printf '  Loading USB gadget modules...\n'
     if ! setup_rndis; then
@@ -865,8 +876,7 @@ index_file() {
 
 draw_scan() {
     clear
-    printf '%s' "$TITLE"
-    printf '  explore boot images %-42s%s\n' "$VERSION" "$RESET"
+    draw_header
     rule
     printf '| %-62s |\n' "  Scanning: $(basename "$1")"
     printf '| %-62s |\n' "  magic ANDROID!, limit 5 s"
@@ -946,8 +956,7 @@ draw_explore() {
     dir="$1"
     sel="$2"
     clear
-    printf '%s' "$TITLE"
-    printf '  explore boot images %-42s%s\n' "$VERSION" "$RESET"
+    draw_header
     rule
     printf '| %-62s |\n' "  $dir"
     rule

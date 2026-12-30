@@ -1,6 +1,6 @@
-# p4note boot launcher
+# bootD
 
-Меню выбора системы для Samsung Galaxy Note 10.1 (GT-N8000/N8010/N8012,
+bootD — меню выбора системы для Samsung Galaxy Note 10.1 (GT-N8000/N8010/N8012,
 Exynos 4412) в стиле GRUB. Работает через `kexec`, раздел BOOT не
 перезаписывается при переключении.
 
@@ -16,8 +16,10 @@ S-Boot  ->  BOOT: мини-ядро 7.1.1 + initramfs-меню
 
 ## Пункты меню
 
-- **postmarketOS 7.3.8** — дефолт (`$STORE/default`), первый пункт.
-- **postmarketOS 7.1.1** — запасная система.
+- **Системы из `/boot/p4note/*`** — дефолт (`$STORE/default`) идёт первым;
+  название пункта берётся из `<entry>/entry.cfg` (`title=...`), а если файла
+  нет — показывается имя папки. Названия ОС в лаунчере не захардкожены,
+  всё настраивается на карте как в GRUB.
 - **Drop shell (RNDIS)** — поднимает USB RNDIS и dropbear, затем
   локальный shell на экране планшета.
 - **Enable SSH (RNDIS)** — то же, но остаётся в меню; логин
@@ -122,9 +124,11 @@ Rollback: полный дамп BOOT лежит в `~/Desktop/p4note_rollback/`
 /boot/p4note/arch/initramfs.img
 /boot/p4note/arch/dtb              (или exynos4412-p4note-n8010.dtb)
 /boot/p4note/arch/cmdline          (одна строка, напр. console=tty1 ...)
+/boot/p4note/arch/entry.cfg        (необязательно: title=Arch Linux ARM)
 ```
 
-Пункт появится в меню автоматически.
+Пункт появится в меню автоматически. Без `entry.cfg` он называется именем
+папки; заголовок задаётся строкой `title=...` в `entry.cfg`.
 
 ## Отладка по USB
 
@@ -193,6 +197,18 @@ boot <цель> -c "console=tty1 ..."   # свой cmdline вместо файл
 
 ## Журнал
 
+- **1.26C** — проект переименован в **bootD** (заголовок `[beta] bootD`).
+  Новый интерфейс по макету `p4note-ui.json`: фон `#241f31`, оранжевая
+  шапка `#ff7800` с версией справа, белый текст, голубой акцент
+  `#4dd6ff`, светлая подсветка выбранного пункта, таймер 10 с
+  («The selected entry will be booted in N s.»), подсказка кнопок
+  «Vol+ / Vol-  select     Power  open / boot», внизу устройство/путь,
+  батарея и `Last boot OK`. Цвета через 256-цветный ANSI.
+  Названия пунктов меню вынесены на карты: `entry.cfg` (`title=...`);
+  захардкоженные `pmos-*`/`arch*` из `init.sh` убраны, DTB ищется как
+  `dtb` или любой `*.dtb`, модули RNDIS грузятся из
+  `/lib/modules/$(uname -r)`, `loglevel=7` не дописывается,
+  `pmos-stock` из меню убран (файлы в `.backup`).
 - **1.25B** — исправлены подписи Recovery (LBA 98304 вместо p6), пункт
   `pmos-stock` подписан как `postmarketOS 7.3.8 stock`; ядро/initramfs
   не менялись.
