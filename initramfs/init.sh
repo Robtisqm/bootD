@@ -349,6 +349,100 @@ countdown_line() {
         "$PAD" "$ACCENT" "$REMAINING" "$RESET"
 }
 
+RIGHT_COL=$((WIDTH + 2))
+SIDE_W=$((COLS - RIGHT_COL - 2))
+
+side_line() {
+    # row, colour, text
+    printf '\033[%d;%dH%s%s%s' "$1" "$RIGHT_COL" "$2" "$3" "$RESET"
+}
+
+draw_side_panel() {
+    # Only on wide screens (tablet console is 182x57).
+    [ "$COLS" -ge 120 ] || return 0
+    [ "$WIDTH" -ge 60 ] || return 0
+
+    # Small bootD logo in the top-right corner.
+    lcol=$((COLS - 22))
+    _lr=1
+    while IFS= read -r _ll; do
+        printf '\033[%d;%dH%s%s%s' "$_lr" "$lcol" "${ESC}[1;33m" "$_ll" "$RESET"
+        _lr=$((_lr + 1))
+    done <<'LOGO'
+ ___              ____
+| _ ) ___  ___   |  _ \
+| _ \/ _ \/ _ \  | | | |
+|___/\___/\___/  |_| |_|
+LOGO
+
+    kind=$(menu_field /run/menu.kind "$SELECTED")
+    path=$(menu_field /run/menu.path "$SELECTED")
+    title=$(menu_field /run/menu.title "$SELECTED")
+    size=$(menu_field /run/menu.size "$SELECTED")
+    _dash=$(printf '%40s' '' | tr ' ' '-')
+    _cw=$((SIDE_W - 12))
+    [ "$_cw" -lt 20 ] && _cw=20
+
+    r=6
+    side_line "$r" "$ACCENT" "SELECTED ENTRY"
+    r=$((r + 1))
+    side_line "$r" "$HINT" "$_dash"
+    r=$((r + 1))
+    side_line "$r" "${ESC}[1;97m" "$(echo "$title" | cut -c1-$SIDE_W)"
+    r=$((r + 1))
+
+    case "$kind" in
+        os)
+            dtb=$(entry_dtb "$path")
+            cmdline="console=tty1"
+            [ -f "$path/cmdline" ] && cmdline=$(cat "$path/cmdline")
+            side_line "$r" "$FG" "path:      $(basename "$path")"; r=$((r + 1))
+            side_line "$r" "$FG" "kernel:    zImage"; r=$((r + 1))
+            side_line "$r" "$FG" "initramfs: initramfs.img"; r=$((r + 1))
+            side_line "$r" "$FG" "dtb:       $(basename "${dtb:-none}")"; r=$((r + 1))
+            side_line "$r" "$FG" "size:      $size"; r=$((r + 1))
+            side_line "$r" "$FG" "cmdline:   $(echo "$cmdline" | cut -c1-$_cw)"; r=$((r + 1))
+            ;;
+        shell)
+            side_line "$r" "$FG" "Root shell on local console"; r=$((r + 1))
+            side_line "$r" "$HINT" "RNDIS network and SSH stay up."; r=$((r + 1))
+            ;;
+        ssh)
+            side_line "$r" "$FG" "Start Dropbear SSH server"; r=$((r + 1))
+            side_line "$r" "$HINT" "root@172.16.42.1 over RNDIS."; r=$((r + 1))
+            ;;
+        explore)
+            side_line "$r" "$FG" "Browse images on the cards"; r=$((r + 1))
+            side_line "$r" "$HINT" "Boot kernel images (Android etc)."; r=$((r + 1))
+            ;;
+        recovery)
+            side_line "$r" "$FG" "Reboot into TWRP recovery"; r=$((r + 1))
+            side_line "$r" "$HINT" "S-Boot loads it from LBA 98304."; r=$((r + 1))
+            ;;
+        reboot)
+            side_line "$r" "$FG" "Reboot the tablet"; r=$((r + 1))
+            ;;
+        poweroff)
+            side_line "$r" "$FG" "Power the tablet off"; r=$((r + 1))
+            ;;
+    esac
+
+    r=$((r + 1))
+    side_line "$r" "$ACCENT" "BOOT LOG"
+    r=$((r + 1))
+    side_line "$r" "$HINT" "$_dash"
+    r=$((r + 1))
+    if [ -s "$LOG" ]; then
+        tail -n 12 "$LOG" 2>/dev/null | cut -c1-$SIDE_W > /run/side.log
+        while IFS= read -r _ll; do
+            side_line "$r" "$HINT" "$_ll"
+            r=$((r + 1))
+        done < /run/side.log
+    else
+        side_line "$r" "$HINT" "(no log yet)"
+    fi
+}
+
 draw_screen() {
     clear
     draw_header
@@ -390,6 +484,7 @@ draw_screen() {
         printf '%s %sstore not found%s\n' "$PAD" "$HINT" "$RESET"
     fi
     boot_status_line
+    draw_side_panel
 }
 show_message() {
     clear
