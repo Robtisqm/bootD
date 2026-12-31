@@ -63,8 +63,8 @@ case "$COLS" in ''|*[!0-9]*) COLS=80 ;; esac
 WIDTH=$((COLS / 2))
 [ "$WIDTH" -ge 60 ] || WIDTH=60
 [ "$WIDTH" -le $((COLS - 1)) ] || WIDTH=$((COLS - 1))
-MARGIN=$(((COLS - WIDTH) / 2))
-PAD=$(printf "%${MARGIN}s" '')
+MARGIN=0
+PAD=""
 RULE=$(printf "%${WIDTH}s" '' | tr ' ' '-')
 
 clear() { printf '%s%s\033[2J\033[H' "$BG" "$FG"; }
