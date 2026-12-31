@@ -50,7 +50,7 @@ FG="${ESC}[97m"
 TITLE="${ESC}[1;43;97m"
 SEL="${ESC}[47;30m"
 HINT="${ESC}[37m"
-ACCENT="${ESC}[36m"
+ACCENT="${ESC}[33m"
 WARN="${ESC}[31m"
 
 VERSION="1.26C"
@@ -367,9 +367,9 @@ draw_side_panel() {
     fbw=$(cut -d, -f1 /sys/class/graphics/fb0/virtual_size 2>/dev/null)
     case "$fbw" in ''|*[!0-9]*) fbw=1280 ;; esac
     [ "$fbw" -ge 500 ] || return 0
-    _left=$((fbw - 276))
+    _left=$((fbw - 120))
     [ "$_left" -lt 0 ] && _left=0
-    printf 'IMG_LEFT=%s\nIMG_TOP=12\n' "$_left" > /run/side.cfg
+    printf 'IMG_LEFT=%s\nIMG_TOP=0\n' "$_left" > /run/side.cfg
     fbsplash -s /usr/share/bootD-logo.ppm -i /run/side.cfg -d /dev/fb0 >/dev/null 2>&1 || true
 }
 

@@ -86,7 +86,7 @@
       <legend>Экран</legend>
       <label><span>Заголовок</span><input type="text" id="titleText" value="[beta] bootD"></label>
       <label><span>Показывать версию</span><input type="checkbox" id="showVersion" checked></label>
-      <label><span>Размер шрифта, px</span><input type="range" id="fontSize" min="14" max="34" value="22"></label>
+      <label><span>Размер шрифта, px</span><input type="range" id="fontSize" min="14" max="34" value="21"></label>
       <label><span>Отступы слева/справа</span><input type="range" id="padX" min="8" max="90" value="28"></label>
       <label><span>Показывать линейки</span><input type="checkbox" id="showRules" checked></label>
       <label><span>Показывать размеры</span><input type="checkbox" id="showSizes" checked></label>
@@ -96,9 +96,9 @@
       <label><span>Показывать подсказки кнопок</span><input type="checkbox" id="showHints" checked></label>
       <label><span>Карточка Selected entry под меню</span><input type="checkbox" id="showSelected" checked></label>
       <label><span>Логотип-картинка</span><input type="checkbox" id="showLogo" checked></label>
-      <label><span>Ширина логотипа, px</span><input type="range" id="logoWidth" min="120" max="420" value="260"></label>
-      <label><span>Отступ логотипа справа</span><input type="range" id="logoRight" min="0" max="120" value="16"></label>
-      <label><span>Отступ логотипа сверху</span><input type="range" id="logoTop" min="0" max="120" value="12"></label>
+      <label><span>Ширина логотипа, px</span><input type="range" id="logoWidth" min="80" max="420" value="120"></label>
+      <label><span>Отступ логотипа справа</span><input type="range" id="logoRight" min="0" max="120" value="0"></label>
+      <label><span>Отступ логотипа сверху</span><input type="range" id="logoTop" min="0" max="120" value="0"></label>
     </fieldset>
 
     <fieldset>
@@ -107,7 +107,7 @@
       <label><span>Текст меню</span><input type="color" id="cFg" value="#ffffff"></label>
       <label><span>Фон шапки</span><input type="color" id="cTitleBg" value="#ff7800"></label>
       <label><span>Текст шапки</span><input type="color" id="cTitleFg" value="#ffffff"></label>
-      <label><span>Акцент</span><input type="color" id="cAccent" value="#4dd6ff"></label>
+      <label><span>Акцент</span><input type="color" id="cAccent" value="#ff7800"></label>
       <label><span>Выбранный пункт: фон</span><input type="color" id="cSelBg" value="#e8ecf5"></label>
       <label><span>Выбранный пункт: текст</span><input type="color" id="cSelFg" value="#0b0f1a"></label>
       <label><span>Подсказки/приглушённый</span><input type="color" id="cHint" value="#e8ecf5"></label>
@@ -176,7 +176,8 @@ const DEFAULT_ENTRIES = [
   { title: "Explore boot images...", note: "", size: "", kind: "explore", visible: true },
   { title: "Recovery", note: "", size: "LBA 98304", kind: "recovery", visible: true },
   { title: "Reboot", note: "", size: "", kind: "reboot", visible: true },
-  { title: "Power off", note: "", size: "", kind: "poweroff", visible: true }
+  { title: "Power off", note: "", size: "", kind: "poweroff", visible: true },
+  { title: "Wipe Dalvik/ART cache", note: "", size: "", kind: "other", visible: true }
 ];
 
 const $ = id => document.getElementById(id);
@@ -206,7 +207,7 @@ function renderEntries(list) {
         <input type="text" class="note" value="${escapeAttr(e.note || "")}" placeholder="бейдж" style="width:40%">
         <input type="text" class="size" value="${escapeAttr(e.size || "")}" placeholder="размер" style="width:40%">
         <select class="kind" style="width:70px">
-          ${["os","shell","ssh","explore","recovery","reboot","poweroff"].map(k => `<option ${k === e.kind ? "selected" : ""}>${k}</option>`).join("")}
+          ${["os","other","shell","ssh","explore","recovery","reboot","poweroff"].map(k => `<option ${k === e.kind ? "selected" : ""}>${k}</option>`).join("")}
         </select>
       </div>`;
     div.querySelector(".rm").addEventListener("click", () => { div.remove(); update(); });
