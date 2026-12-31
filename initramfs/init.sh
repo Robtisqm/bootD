@@ -361,86 +361,73 @@ draw_side_panel() {
     # Only on wide screens (tablet console is 182x57).
     [ "$COLS" -ge 120 ] || return 0
     [ "$WIDTH" -ge 60 ] || return 0
+    [ -f /usr/share/bootD-logo.ppm ] || return 0
 
-    # Small bootD logo in the top-right corner.
-    lcol=$((COLS - 22))
-    _lr=1
-    while IFS= read -r _ll; do
-        printf '\033[%d;%dH%s%s%s' "$_lr" "$lcol" "${ESC}[1;33m" "$_ll" "$RESET"
-        _lr=$((_lr + 1))
-    done <<'LOGO'
- ___              ____
-| _ ) ___  ___   |  _ \
-| _ \/ _ \/ _ \  | | | |
-|___/\___/\___/  |_| |_|
-LOGO
+    # Image logo (PPM) in the top-right corner via busybox fbsplash.
+    fbw=$(cut -d, -f1 /sys/class/graphics/fb0/virtual_size 2>/dev/null)
+    case "$fbw" in ''|*[!0-9]*) fbw=1280 ;; esac
+    [ "$fbw" -ge 500 ] || return 0
+    _left=$((fbw - 276))
+    [ "$_left" -lt 0 ] && _left=0
+    printf 'IMG_LEFT=%s\nIMG_TOP=12\n' "$_left" > /run/side.cfg
+    fbsplash -s /usr/share/bootD-logo.ppm -i /run/side.cfg -d /dev/fb0 >/dev/null 2>&1 || true
+}
 
+draw_selected_card() {
+    # Selected entry details shown under the menu list (left column).
     kind=$(menu_field /run/menu.kind "$SELECTED")
     path=$(menu_field /run/menu.path "$SELECTED")
     title=$(menu_field /run/menu.title "$SELECTED")
     size=$(menu_field /run/menu.size "$SELECTED")
-    _dash=$(printf '%40s' '' | tr ' ' '-')
-    _cw=$((SIDE_W - 12))
-    [ "$_cw" -lt 20 ] && _cw=20
+    _cw=$((WIDTH - 20))
+    [ "$_cw" -lt 30 ] && _cw=30
 
-    r=6
-    side_line "$r" "$ACCENT" "SELECTED ENTRY"
-    r=$((r + 1))
-    side_line "$r" "$HINT" "$_dash"
-    r=$((r + 1))
-    side_line "$r" "${ESC}[1;97m" "$(echo "$title" | cut -c1-$SIDE_W)"
-    r=$((r + 1))
-
+    printf '%s %sSELECTED ENTRY%s  %s%s%s\n' "$PAD" "$ACCENT" "$RESET" \
+        "${ESC}[1;97m" "$(echo "$title" | cut -c1-$((WIDTH - 18)))" "$RESET"
     case "$kind" in
         os)
             dtb=$(entry_dtb "$path")
             cmdline="console=tty1"
             [ -f "$path/cmdline" ] && cmdline=$(cat "$path/cmdline")
-            side_line "$r" "$FG" "path:      $(basename "$path")"; r=$((r + 1))
-            side_line "$r" "$FG" "kernel:    zImage"; r=$((r + 1))
-            side_line "$r" "$FG" "initramfs: initramfs.img"; r=$((r + 1))
-            side_line "$r" "$FG" "dtb:       $(basename "${dtb:-none}")"; r=$((r + 1))
-            side_line "$r" "$FG" "size:      $size"; r=$((r + 1))
-            side_line "$r" "$FG" "cmdline:   $(echo "$cmdline" | cut -c1-$_cw)"; r=$((r + 1))
+            printf '%s %spath:%s %s   %ssize:%s %s\n' "$PAD" "$HINT" "$RESET" \
+                "$(basename "$path")" "$HINT" "$RESET" "$size"
+            printf '%s %skernel:%s zImage   %sinitramfs:%s initramfs.img\n' \
+                "$PAD" "$HINT" "$RESET" "$HINT" "$RESET"
+            printf '%s %sdtb:%s %s\n' "$PAD" "$HINT" "$RESET" "$(basename "${dtb:-none}")"
+            printf '%s %scmdline:%s %s\n' "$PAD" "$HINT" "$RESET" \
+                "$(echo "$cmdline" | cut -c1-$_cw)"
             ;;
         shell)
-            side_line "$r" "$FG" "Root shell on local console"; r=$((r + 1))
-            side_line "$r" "$HINT" "RNDIS network and SSH stay up."; r=$((r + 1))
+            printf '%s %sRoot shell on local console; RNDIS and SSH stay up.%s\n' "$PAD" "$FG" "$RESET"
+            printf '%s %sSSH: root@172.16.42.1 over RNDIS.%s\n' "$PAD" "$HINT" "$RESET"
+            printf '\n%s\n' "$PAD"
             ;;
         ssh)
-            side_line "$r" "$FG" "Start Dropbear SSH server"; r=$((r + 1))
-            side_line "$r" "$HINT" "root@172.16.42.1 over RNDIS."; r=$((r + 1))
+            printf '%s %sStart Dropbear SSH server.%s\n' "$PAD" "$FG" "$RESET"
+            printf '%s %sConnect: root@172.16.42.1 over RNDIS.%s\n' "$PAD" "$HINT" "$RESET"
+            printf '\n%s\n' "$PAD"
             ;;
         explore)
-            side_line "$r" "$FG" "Browse images on the cards"; r=$((r + 1))
-            side_line "$r" "$HINT" "Boot kernel images (Android etc)."; r=$((r + 1))
+            printf '%s %sBrowse and boot kernel images on the cards.%s\n' "$PAD" "$FG" "$RESET"
+            printf '\n%s\n\n%s\n' "$PAD" "$PAD"
             ;;
         recovery)
-            side_line "$r" "$FG" "Reboot into TWRP recovery"; r=$((r + 1))
-            side_line "$r" "$HINT" "S-Boot loads it from LBA 98304."; r=$((r + 1))
+            printf '%s %sReboot into TWRP recovery (S-Boot loads LBA 98304).%s\n' "$PAD" "$FG" "$RESET"
+            printf '\n%s\n\n%s\n' "$PAD" "$PAD"
             ;;
         reboot)
-            side_line "$r" "$FG" "Reboot the tablet"; r=$((r + 1))
+            printf '%s %sReboot the tablet.%s\n' "$PAD" "$FG" "$RESET"
+            printf '\n%s\n\n%s\n' "$PAD" "$PAD"
             ;;
         poweroff)
-            side_line "$r" "$FG" "Power the tablet off"; r=$((r + 1))
+            printf '%s %sPower the tablet off.%s\n' "$PAD" "$FG" "$RESET"
+            printf '\n%s\n\n%s\n' "$PAD" "$PAD"
+            ;;
+        *)
+            printf '\n%s\n\n%s\n\n%s\n' "$PAD" "$PAD" "$PAD"
             ;;
     esac
-
-    r=$((r + 1))
-    side_line "$r" "$ACCENT" "BOOT LOG"
-    r=$((r + 1))
-    side_line "$r" "$HINT" "$_dash"
-    r=$((r + 1))
-    if [ -s "$LOG" ]; then
-        tail -n 12 "$LOG" 2>/dev/null | cut -c1-$SIDE_W > /run/side.log
-        while IFS= read -r _ll; do
-            side_line "$r" "$HINT" "$_ll"
-            r=$((r + 1))
-        done < /run/side.log
-    else
-        side_line "$r" "$HINT" "(no log yet)"
-    fi
+    printf '\n'
 }
 
 draw_screen() {
@@ -470,9 +457,10 @@ draw_screen() {
         i=$((i + 1))
     done
 
+    draw_selected_card
     rule
     printf '%s%s %s%s\n' "$PAD" "$ACCENT" "$HINT_TEXT" "$RESET"
-    COUNTDOWN_ROW=$((6 + MENU_N))
+    COUNTDOWN_ROW=$((12 + MENU_N))
     countdown_line
     rule
     bat=$(battery_info)

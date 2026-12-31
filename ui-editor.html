@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>bootD — редактор интерфейса</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: #14161c; color: #e6e8ef;
+    font: 14px/1.45 system-ui, sans-serif;
+  }
+  .wrap { display: grid; grid-template-columns: 360px 1fr; min-height: 100vh; }
+  .panel {
+    background: #1b1e27; border-right: 1px solid #2c3140;
+    padding: 14px 16px 30px; overflow: auto; height: 100vh;
+  }
+  .panel h1 { font-size: 17px; margin: 0 0 4px; }
+  .panel .sub { color: #8d95a8; font-size: 12px; margin-bottom: 14px; }
+  fieldset { border: 1px solid #2c3140; border-radius: 8px; margin: 0 0 12px; padding: 10px 12px; }
+  legend { color: #9fb4ff; font-size: 12px; padding: 0 6px; text-transform: uppercase; letter-spacing: .04em; }
+  label { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0; }
+  label span { color: #c3c8d6; }
+  input[type=text], select, textarea {
+    background: #11131a; color: #e6e8ef; border: 1px solid #343a4d;
+    border-radius: 6px; padding: 5px 7px; font: inherit; width: 100%;
+  }
+  input[type=color] { width: 46px; height: 26px; border: 0; padding: 0; background: none; }
+  input[type=range] { width: 150px; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .row > * { min-width: 0; }
+  button {
+    background: #2c3550; color: #e6e8ef; border: 1px solid #3d4969;
+    border-radius: 6px; padding: 6px 10px; cursor: pointer; font: inherit;
+  }
+  button:hover { background: #374469; }
+  button.primary { background: #3557c9; border-color: #4a6ee8; }
+  button.primary:hover { background: #4167e0; }
+  .small { padding: 3px 7px; font-size: 12px; }
+  .entry-item {
+    display: grid; grid-template-columns: 22px 1fr 28px; gap: 4px;
+    align-items: center; margin: 4px 0;
+  }
+  .entry-item input[type=checkbox] { width: 16px; height: 16px; }
+  .entry-item .rm { padding: 2px 0; font-size: 12px; }
+  .stage {
+    display: flex; flex-direction: column; align-items: center;
+    justify-content: flex-start; padding: 22px; gap: 12px;
+    background: #0f1116; overflow: auto;
+  }
+  .stage .note { color: #7d859a; font-size: 12px; text-align: center; max-width: 900px; }
+  .screen-frame {
+    border: 1px solid #333a4d; border-radius: 6px; overflow: hidden;
+    box-shadow: 0 14px 40px rgba(0,0,0,.5);
+    width: min(100%, 1120px); position: relative; background: #000;
+  }
+  #screen {
+    position: absolute; inset: 0; transform-origin: 0 0;
+    width: 1280px; height: 800px; overflow: hidden;
+    font-family: ui-monospace, "DejaVu Sans Mono", monospace;
+    display: flex;
+  }
+  #left {
+    width: 50%; height: 100%; display: flex; flex-direction: column;
+    padding: 0 28px 14px;
+  }
+  #right { width: 50%; height: 100%; position: relative; }
+  .bar { display: flex; align-items: center; padding: 0 20px; margin: 0 -28px; }
+  .rule { overflow: hidden; white-space: nowrap; }
+  .item { display: flex; align-items: center; white-space: pre; }
+  .item .star { width: 4ch; flex: none; }
+  .item .ttl { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .badge { width: 10ch; flex: none; }
+  .item .sz { width: 10ch; text-align: right; flex: none; }
+  .jsonbox { width: min(100%, 1120px); }
+  .hint { color: #8d95a8; font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <aside class="panel">
+    <h1>Редактор интерфейса bootD</h1>
+    <div class="sub">Справа живой макет экрана 1280×800. Крути, потом «Скачать JSON» (p4note-ui.json) и покажи мне.</div>
+
+    <fieldset>
+      <legend>Экран</legend>
+      <label><span>Заголовок</span><input type="text" id="titleText" value="[beta] bootD"></label>
+      <label><span>Показывать версию</span><input type="checkbox" id="showVersion" checked></label>
+      <label><span>Размер шрифта, px</span><input type="range" id="fontSize" min="14" max="34" value="22"></label>
+      <label><span>Отступы слева/справа</span><input type="range" id="padX" min="8" max="90" value="28"></label>
+      <label><span>Показывать линейки</span><input type="checkbox" id="showRules" checked></label>
+      <label><span>Показывать размеры</span><input type="checkbox" id="showSizes" checked></label>
+      <label><span>Показывать бейдж default</span><input type="checkbox" id="showDefault"></label>
+      <label><span>Показывать таймер</span><input type="checkbox" id="showTimer" checked></label>
+      <label><span>Показывать батарею/статус</span><input type="checkbox" id="showStatus" checked></label>
+      <label><span>Показывать подсказки кнопок</span><input type="checkbox" id="showHints" checked></label>
+      <label><span>Карточка Selected entry под меню</span><input type="checkbox" id="showSelected" checked></label>
+      <label><span>Логотип-картинка</span><input type="checkbox" id="showLogo" checked></label>
+      <label><span>Ширина логотипа, px</span><input type="range" id="logoWidth" min="120" max="420" value="260"></label>
+      <label><span>Отступ логотипа справа</span><input type="range" id="logoRight" min="0" max="120" value="16"></label>
+      <label><span>Отступ логотипа сверху</span><input type="range" id="logoTop" min="0" max="120" value="12"></label>
+    </fieldset>
+
+    <fieldset>
+      <legend>Цвета</legend>
+      <label><span>Фон</span><input type="color" id="cBg" value="#241f31"></label>
+      <label><span>Текст меню</span><input type="color" id="cFg" value="#ffffff"></label>
+      <label><span>Фон шапки</span><input type="color" id="cTitleBg" value="#ff7800"></label>
+      <label><span>Текст шапки</span><input type="color" id="cTitleFg" value="#ffffff"></label>
+      <label><span>Акцент</span><input type="color" id="cAccent" value="#4dd6ff"></label>
+      <label><span>Выбранный пункт: фон</span><input type="color" id="cSelBg" value="#e8ecf5"></label>
+      <label><span>Выбранный пункт: текст</span><input type="color" id="cSelFg" value="#0b0f1a"></label>
+      <label><span>Подсказки/приглушённый</span><input type="color" id="cHint" value="#e8ecf5"></label>
+      <label><span>Опасное/ошибка</span><input type="color" id="cWarn" value="#e01b24"></label>
+    </fieldset>
+
+    <fieldset>
+      <legend>Пункты меню</legend>
+      <div id="entries"></div>
+      <div class="row" style="margin-top:8px">
+        <button class="small" id="addEntry">+ пункт</button>
+        <span class="hint">галочка = виден в макете</span>
+      </div>
+      <label style="margin-top:8px"><span>Выбранный пункт (номер)</span><input type="text" id="selected" value="1" style="width:70px"></label>
+      <label><span>Таймер, сек</span><input type="text" id="timer" value="10" style="width:70px"></label>
+    </fieldset>
+
+    <fieldset>
+      <legend>Карточка Selected entry</legend>
+      <label><span>Заголовок</span><input type="text" id="selTitle" value="postmarketOS 7.3.8"></label>
+      <label><span>path</span><input type="text" id="selPath" value="pmos-7.3.8"></label>
+      <label><span>size</span><input type="text" id="selSize" value="21.6 MB"></label>
+      <label><span>kernel</span><input type="text" id="selKernel" value="zImage"></label>
+      <label><span>initramfs</span><input type="text" id="selInitramfs" value="initramfs.img"></label>
+      <label><span>dtb</span><input type="text" id="selDtb" value="dtb"></label>
+      <label><span>cmdline</span><input type="text" id="selCmdline" value="console=tty1"></label>
+    </fieldset>
+
+    <fieldset>
+      <legend>Тексты</legend>
+      <label><span>Подсказка кнопок</span><input type="text" id="hintText" value="Vol+ / Vol-  select     Power  open / boot"></label>
+      <label><span>Таймер (шаблон)</span><input type="text" id="timerText" value="The selected entry will be booted in {sec} s."></label>
+      <label><span>Строка статуса</span><input type="text" id="statusText" value="mmcblk1p1  /boot/p4note   BAT 87%"></label>
+      <label><span>Строка last-ok</span><input type="text" id="lastokText" value="Last boot OK: pmos-7.3.8 2026-12-31 03:52:58"></label>
+      <label><span>Заметка</span><input type="text" id="noteText" value="" placeholder="что ещё поменять"></label>
+    </fieldset>
+
+    <fieldset>
+      <legend>Экспорт</legend>
+      <div class="row" style="flex-wrap:wrap">
+        <button class="primary" id="download">Скачать JSON</button>
+        <button id="copy">Скопировать описание</button>
+        <button id="reset">Сбросить</button>
+      </div>
+      <div class="hint" style="margin-top:8px">JSON сохранится в «Загрузки» как p4note-ui.json.</div>
+    </fieldset>
+  </aside>
+
+  <main class="stage">
+    <div class="note">Макет экрана планшета 1280×800: слева меню и карточка выбранного пункта, справа вверху логотип-картинка.</div>
+    <div class="screen-frame" id="screenFrame"><div id="screen"></div></div>
+    <div class="jsonbox">
+      <div class="hint">JSON текущего макета:</div>
+      <textarea id="jsonOut" readonly style="min-height:160px;width:100%"></textarea>
+    </div>
+  </main>
+</div>
+
+<script>
+const DEFAULT_ENTRIES = [
+  { title: "postmarketOS 7.3.8", note: "default", size: "21.6 MB", kind: "os", visible: true },
+  { title: "postmarketOS 7.1.1", note: "", size: "9.4 MB", kind: "os", visible: true },
+  { title: "Arch Linux ARM 7.3.8", note: "", size: "19.0 MB", kind: "os", visible: true },
+  { title: "Drop shell (RNDIS)", note: "", size: "", kind: "shell", visible: true },
+  { title: "Enable SSH (RNDIS)", note: "", size: "", kind: "ssh", visible: true },
+  { title: "Explore boot images...", note: "", size: "", kind: "explore", visible: true },
+  { title: "Recovery", note: "", size: "LBA 98304", kind: "recovery", visible: true },
+  { title: "Reboot", note: "", size: "", kind: "reboot", visible: true },
+  { title: "Power off", note: "", size: "", kind: "poweroff", visible: true }
+];
+
+const $ = id => document.getElementById(id);
+const entriesEl = $("entries");
+
+function getEntries() {
+  return [...entriesEl.querySelectorAll(".entry-item")].map(row => ({
+    title: row.querySelector(".title").value,
+    note: row.querySelector(".note").value,
+    size: row.querySelector(".size").value,
+    kind: row.querySelector(".kind").value,
+    visible: row.querySelector(".vis").checked
+  }));
+}
+
+function renderEntries(list) {
+  entriesEl.innerHTML = "";
+  list.forEach(e => {
+    const div = document.createElement("div");
+    div.className = "entry-item";
+    div.innerHTML = `
+      <input type="checkbox" class="vis" ${e.visible ? "checked" : ""} title="виден">
+      <input type="text" class="title" value="${escapeAttr(e.title)}" title="название">
+      <button class="rm" title="удалить">✕</button>
+      <span></span>
+      <div class="row" style="grid-column:2 / span 2">
+        <input type="text" class="note" value="${escapeAttr(e.note || "")}" placeholder="бейдж" style="width:40%">
+        <input type="text" class="size" value="${escapeAttr(e.size || "")}" placeholder="размер" style="width:40%">
+        <select class="kind" style="width:70px">
+          ${["os","shell","ssh","explore","recovery","reboot","poweroff"].map(k => `<option ${k === e.kind ? "selected" : ""}>${k}</option>`).join("")}
+        </select>
+      </div>`;
+    div.querySelector(".rm").addEventListener("click", () => { div.remove(); update(); });
+    div.querySelectorAll("input,select").forEach(el => el.addEventListener("input", update));
+    entriesEl.appendChild(div);
+  });
+}
+
+function escapeAttr(s) {
+  return String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+}
+
+function spec() {
+  return {
+    screen: { width: 1280, height: 800 },
+    titleText: $("titleText").value,
+    showVersion: $("showVersion").checked,
+    fontSize: +$("fontSize").value,
+    padX: +$("padX").value,
+    showRules: $("showRules").checked,
+    showSizes: $("showSizes").checked,
+    showDefault: $("showDefault").checked,
+    showTimer: $("showTimer").checked,
+    showStatus: $("showStatus").checked,
+    showHints: $("showHints").checked,
+    showSelected: $("showSelected").checked,
+    showLogo: $("showLogo").checked,
+    logoWidth: +$("logoWidth").value,
+    logoRight: +$("logoRight").value,
+    logoTop: +$("logoTop").value,
+    boxed: false,
+    rounded: false,
+    colors: {
+      bg: $("cBg").value,
+      fg: $("cFg").value,
+      titleBg: $("cTitleBg").value,
+      titleFg: $("cTitleFg").value,
+      accent: $("cAccent").value,
+      selBg: $("cSelBg").value,
+      selFg: $("cSelFg").value,
+      hint: $("cHint").value,
+      warn: $("cWarn").value
+    },
+    selected: +$("selected").value || 1,
+    timer: +$("timer").value || 10,
+    hintText: $("hintText").value,
+    timerText: $("timerText").value,
+    statusText: $("statusText").value,
+    lastokText: $("lastokText").value,
+    noteText: $("noteText").value,
+    selectedCard: {
+      title: $("selTitle").value,
+      path: $("selPath").value,
+      size: $("selSize").value,
+      kernel: $("selKernel").value,
+      initramfs: $("selInitramfs").value,
+      dtb: $("selDtb").value,
+      cmdline: $("selCmdline").value
+    },
+    entries: getEntries()
+  };
+}
+
+function esc(s) {
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function render() {
+  const s = spec();
+  const sc = $("screen");
+  sc.style.background = s.colors.bg;
+  sc.style.color = s.colors.fg;
+  sc.style.fontSize = s.fontSize + "px";
+  sc.style.lineHeight = "1.35";
+
+  const vis = s.entries.filter(e => e.visible);
+  const sel = Math.min(Math.max(1, s.selected), Math.max(1, vis.length));
+  const rule = "-".repeat(92);
+
+  let html = `<div id="left" style="padding:0 ${s.padX}px 14px">`;
+  html += `<div class="bar" style="background:${s.colors.titleBg};color:${s.colors.titleFg};height:${Math.round(s.fontSize * 2.3)}px;font-weight:700;margin:0 -${s.padX}px">
+    <span>${esc(s.titleText)}</span>
+    ${s.showVersion ? `<span style="margin-left:auto;font-weight:400;opacity:.85">1.26C</span>` : ""}
+  </div>`;
+  if (s.showRules) html += `<div class="rule" style="color:${s.colors.hint}">${rule}</div>`;
+  html += `<div style="height:${Math.round(s.fontSize * .5)}px"></div>`;
+
+  vis.forEach((e, i) => {
+    const isSel = (i + 1) === sel;
+    const style = isSel
+      ? `background:${s.colors.selBg};color:${s.colors.selFg};padding:2px 8px;margin:1px -8px;`
+      : `padding:2px 8px;margin:1px -8px;`;
+    const star = isSel ? "*" : " ";
+    const badge = (s.showDefault && e.note) ? e.note : "";
+    const size = s.showSizes ? (e.size || "") : "";
+    html += `<div class="item" style="${style}">
+      <span class="star">${star}</span>
+      <span class="ttl">${esc(e.title)}</span>
+      <span class="badge" style="color:${isSel ? s.colors.selFg : s.colors.hint}">${esc(badge)}</span>
+      <span class="sz" style="color:${isSel ? s.colors.selFg : s.colors.hint}">${esc(size)}</span>
+    </div>`;
+  });
+
+  if (s.showSelected) {
+    const c = s.selectedCard;
+    html += `<div style="height:${Math.round(s.fontSize * .5)}px"></div>`;
+    html += `<div style="color:${s.colors.accent}">SELECTED ENTRY  <span style="color:${s.colors.fg};font-weight:700">${esc(c.title)}</span></div>`;
+    html += `<div><span style="color:${s.colors.hint}">path:</span> ${esc(c.path)} &nbsp; <span style="color:${s.colors.hint}">size:</span> ${esc(c.size)}</div>`;
+    html += `<div><span style="color:${s.colors.hint}">kernel:</span> ${esc(c.kernel)} &nbsp; <span style="color:${s.colors.hint}">initramfs:</span> ${esc(c.initramfs)}</div>`;
+    html += `<div><span style="color:${s.colors.hint}">dtb:</span> ${esc(c.dtb)}</div>`;
+    html += `<div><span style="color:${s.colors.hint}">cmdline:</span> ${esc(c.cmdline)}</div>`;
+  }
+
+  html += `<div style="height:${Math.round(s.fontSize * .5)}px"></div>`;
+  if (s.showRules) html += `<div class="rule" style="color:${s.colors.hint}">${rule}</div>`;
+
+  html += `<div style="flex:1"></div>`;
+  if (s.showHints) html += `<div style="color:${s.colors.accent};margin:4px 0">${esc(s.hintText)}</div>`;
+  if (s.showTimer) html += `<div style="margin:4px 0">${esc(s.timerText.replace("{sec}", String(s.timer).padStart(2, " ")))}</div>`;
+  if (s.showRules) html += `<div class="rule" style="color:${s.colors.hint}">${rule}</div>`;
+  if (s.showStatus) {
+    html += `<div style="display:flex;gap:18px;color:${s.colors.hint};margin-top:4px">
+      <span>${esc(s.statusText)}</span>
+      <span style="margin-left:auto;color:${s.colors.accent}">${esc(s.lastokText)}</span>
+    </div>`;
+  }
+  html += `</div>`;
+
+  html += `<div id="right">`;
+  if (s.showLogo) {
+    html += `<img src="bootD-logo.png" alt="bootD" style="position:absolute;top:${s.logoTop}px;right:${s.logoRight}px;width:${s.logoWidth}px;height:auto">`;
+  }
+  html += `</div>`;
+
+  sc.innerHTML = html;
+  $("jsonOut").value = JSON.stringify(s, null, 2);
+  fitScreen();
+}
+
+function fitScreen() {
+  const frame = $("screenFrame");
+  const sc = $("screen");
+  const scale = frame.clientWidth / 1280;
+  sc.style.transform = `scale(${scale})`;
+  frame.style.height = (800 * scale) + "px";
+}
+
+function update() { render(); }
+
+document.querySelectorAll(".panel input, .panel select, .panel textarea").forEach(el => {
+  el.addEventListener("input", update);
+  el.addEventListener("change", update);
+});
+window.addEventListener("resize", fitScreen);
+
+$("addEntry").addEventListener("click", () => {
+  const list = getEntries();
+  list.push({ title: "Новый пункт", note: "", size: "", kind: "os", visible: true });
+  renderEntries(list);
+  update();
+});
+
+$("download").addEventListener("click", () => {
+  const blob = new Blob([JSON.stringify(spec(), null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "p4note-ui.json";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
+
+$("copy").addEventListener("click", async () => {
+  const s = spec();
+  const text = `Интерфейс bootD (макет 1280x800)\n` +
+    `Заголовок: ${s.titleText}${s.showVersion ? " + версия" : ""}\n` +
+    `Шрифт: ${s.fontSize}px, отступы: ${s.padX}px\n` +
+    `Логотип: ${s.showLogo ? "картинка " + s.logoWidth + "px, справа " + s.logoRight + "px, сверху " + s.logoTop + "px" : "нет"}\n` +
+    `Карточка Selected entry: ${s.showSelected ? "да" : "нет"}\n` +
+    `Цвета: фон ${s.colors.bg}, текст ${s.colors.fg}, шапка ${s.colors.titleBg}/${s.colors.titleFg}, акцент ${s.colors.accent}, выбор ${s.colors.selBg}/${s.colors.selFg}, приглушённый ${s.colors.hint}\n` +
+    `Линейки: ${s.showRules ? "да" : "нет"}, размеры: ${s.showSizes ? "да" : "нет"}, default: ${s.showDefault ? "да" : "нет"}, таймер: ${s.showTimer ? "да" : "нет"}, статус: ${s.showStatus ? "да" : "нет"}, подсказки: ${s.showHints ? "да" : "нет"}\n` +
+    `Подсказка: ${s.hintText}\nТаймер: ${s.timerText}\nСтатус: ${s.statusText}\nLast-ok: ${s.lastokText}\n` +
+    `Пункты:\n` + s.entries.map((e, i) => `  ${i + 1}. ${e.visible ? "[x]" : "[ ]"} ${e.title}${e.note ? " (" + e.note + ")" : ""}${e.size ? " — " + e.size : ""}`).join("\n") +
+    (s.noteText ? `\nЗаметка: ${s.noteText}` : "") + `\n\nJSON:\n` + JSON.stringify(s, null, 2);
+  try {
+    await navigator.clipboard.writeText(text);
+    $("copy").textContent = "Скопировано ✓";
+    setTimeout(() => $("copy").textContent = "Скопировать описание", 1500);
+  } catch (e) {
+    $("jsonOut").select();
+    document.execCommand("copy");
+  }
+});
+
+$("reset").addEventListener("click", () => {
+  if (!confirm("Сбросить макет к исходному?")) return;
+  location.reload();
+});
+
+renderEntries(DEFAULT_ENTRIES);
+render();
+</script>
+</body>
+</html>
