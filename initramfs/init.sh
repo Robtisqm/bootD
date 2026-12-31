@@ -321,6 +321,7 @@ build_menu() {
     add_fixed_menu recovery "Recovery" "LBA 98304"
     add_fixed_menu reboot "Reboot"
     add_fixed_menu poweroff "Power off"
+    add_fixed_menu wipe "Wipe Dalvik/ART cache"
 
     MENU_N=$(wc -l < /run/menu.kind | tr -d ' ')
     # The default entry was added first above, so item 1 stays selected.
@@ -423,6 +424,11 @@ draw_selected_card() {
             printf '%s %sPower the tablet off.%s\n' "$PAD" "$FG" "$RESET"
             printf '\n%s\n\n%s\n' "$PAD" "$PAD"
             ;;
+        wipe)
+            printf '%s %sRemove Android Dalvik/ART and app caches.%s\n' "$PAD" "$FG" "$RESET"
+            printf '%s %sUSERDATA and CACHE partitions (keeps app data).%s\n' "$PAD" "$HINT" "$RESET"
+            printf '\n%s\n' "$PAD"
+            ;;
         *)
             printf '\n%s\n\n%s\n\n%s\n' "$PAD" "$PAD" "$PAD"
             ;;
@@ -504,6 +510,7 @@ select_entry() {
                 explore)  explore_root ;;
                 reboot)   do_reboot ;;
                 poweroff) do_poweroff ;;
+                wipe)     wipe_dalvik ;;
             esac
             return
         fi
@@ -1149,6 +1156,76 @@ explore_root() {
         return 1
     fi
     explore_dir "$UDATA_ROOT"
+}
+
+wipe_dalvik() {
+    clear
+    draw_header
+    rule
+    printf '\n  %sWipe Dalvik/ART cache%s\n\n' "${ESC}[1;97m" "$RESET"
+    printf '  Removes dalvik-cache and application cache directories:\n'
+    printf '    USERDATA: /data/dalvik-cache, /data/data/*/cache\n'
+    printf '    CACHE:    /cache/dalvik-cache\n'
+    printf '  Application data itself is kept.\n\n'
+    printf '  %sPower%s = wipe    %sVol+%s = cancel\n' \
+        "$ACCENT" "$RESET" "$ACCENT" "$RESET"
+    rule
+    while :; do
+        k=$(keyread 30)
+        case "$k" in
+            116|28|57) break ;;
+            115|103|'') return 0 ;;
+        esac
+    done
+
+    clear
+    draw_header
+    rule
+    printf '\n  Wiping Dalvik/ART cache...\n\n'
+
+    ok=0
+    failed=0
+
+    if [ -b /dev/mmcblk0p12 ]; then
+        if mountpoint -q /ud; then
+            mount -o remount,rw /ud 2>/dev/null || true
+        else
+            mkdir -p /ud
+            mount -o rw /dev/mmcblk0p12 /ud 2>/dev/null || failed=1
+        fi
+        if mountpoint -q /ud; then
+            rm -rf /ud/dalvik-cache /ud/data/dalvik-cache 2>/dev/null
+            for d in /ud/data/*/cache /ud/data/user/0/*/cache /ud/data/user_de/0/*/cache; do
+                [ -d "$d" ] && rm -rf "$d" 2>/dev/null
+            done
+            sync
+            ok=1
+            umount /ud 2>/dev/null || mount -o remount,ro /ud 2>/dev/null || true
+        fi
+    else
+        failed=1
+    fi
+
+    if [ -b /dev/mmcblk0p8 ]; then
+        mkdir -p /cache
+        if mount -o rw /dev/mmcblk0p8 /cache 2>/dev/null; then
+            rm -rf /cache/dalvik-cache 2>/dev/null
+            sync
+            ok=1
+            umount /cache 2>/dev/null || true
+        fi
+    fi
+
+    if [ "$ok" = 1 ]; then
+        if [ "$failed" = 1 ]; then
+            show_message "Dalvik/ART cache wiped" "USERDATA was not mounted; CACHE done"
+        else
+            show_message "Dalvik/ART cache wiped" "USERDATA and CACHE cleaned"
+        fi
+    else
+        show_message "Wipe failed" "Could not mount USERDATA/CACHE"
+    fi
+    return 0
 }
 
 # ---- main ----
