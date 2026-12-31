@@ -59,13 +59,18 @@ HINT_TEXT="Vol+ / Vol-  select     Power  open / boot"
 COLS=$(stty size 2>/dev/null | awk '{print $2}')
 case "$COLS" in ''|*[!0-9]*) COLS=80 ;; esac
 [ "$COLS" -ge 40 ] || COLS=80
-WIDTH=$((COLS - 1))
+# UI panel is half the screen width and centred horizontally
+WIDTH=$((COLS / 2))
+[ "$WIDTH" -ge 60 ] || WIDTH=60
+[ "$WIDTH" -le $((COLS - 1)) ] || WIDTH=$((COLS - 1))
+MARGIN=$(((COLS - WIDTH) / 2))
+PAD=$(printf "%${MARGIN}s" '')
 RULE=$(printf "%${WIDTH}s" '' | tr ' ' '-')
 
 clear() { printf '%s%s\033[2J\033[H' "$BG" "$FG"; }
 hide_cursor() { printf '%s\033[?25l' "$ESC"; }
 show_cursor() { printf '%s\033[?25h' "$ESC"; }
-rule() { printf '%s%s%s\n' "$HINT" "$RULE" "$RESET"; }
+rule() { printf '%s%s%s%s\n' "$PAD" "$HINT" "$RULE" "$RESET"; }
 
 draw_header() {
     _left=" $TITLE_TEXT"
@@ -73,7 +78,7 @@ draw_header() {
     [ "$SHOW_VERSION" = 1 ] && _right="$VERSION "
     _pad=$((WIDTH - ${#_left} - ${#_right}))
     [ "$_pad" -lt 0 ] && _pad=0
-    printf '%s%s%*s%s%s\n' "$TITLE" "$_left" "$_pad" "" "$_right" "$RESET"
+    printf '%s%s%s%*s%s%s\n' "$PAD" "$TITLE" "$_left" "$_pad" "" "$_right" "$RESET"
 }
 
 DEFAULT_TIMEOUT=10
@@ -327,12 +332,12 @@ build_menu() {
 boot_status_line() {
     if [ -n "$STORE" ] && [ -s "$STORE/pending" ]; then
         name=$(head -n1 "$STORE/pending" 2>/dev/null)
-        printf ' %sLast boot did not finish:%s %s\n' "$WARN" "$RESET" "$name"
+        printf '%s %sLast boot did not finish:%s %s\n' "$PAD" "$WARN" "$RESET" "$name"
     elif [ -n "$STORE" ] && [ -s "$STORE/last-ok" ]; then
         info=$(head -n1 "$STORE/last-ok" 2>/dev/null)
-        printf ' %sLast boot OK:%s %s\n' "$HINT" "$RESET" "$info"
+        printf '%s %sLast boot OK:%s %s\n' "$PAD" "$HINT" "$RESET" "$info"
     else
-        printf '\n'
+        printf '%s\n' "$PAD"
     fi
 }
 
@@ -340,8 +345,8 @@ countdown_line() {
     [ "$COUNTDOWN_ROW" -gt 0 ] || return 0
     printf '%s\033[%d;1H\033[K' "$BG" "$COUNTDOWN_ROW"
     [ "$ARMED" = 1 ] || return 0
-    printf ' The selected entry will be booted in %s%2d%s s.\n' \
-        "$ACCENT" "$REMAINING" "$RESET"
+    printf '%s The selected entry will be booted in %s%2d%s s.\n' \
+        "$PAD" "$ACCENT" "$REMAINING" "$RESET"
 }
 
 draw_screen() {
@@ -364,15 +369,15 @@ draw_screen() {
         size=${sizes%%|*}; sizes=${sizes#*|}
         [ ${#title} -gt 22 ] && title=$(echo "$title" | cut -c1-22)
         if [ "$i" -eq "$SELECTED" ]; then
-            printf '%s  * %-22s %-10s %8s          %s\n' "$SEL" "$title" "$note" "$size" "$RESET"
+            printf '%s%s  * %-22s %-10s %8s          %s\n' "$PAD" "$SEL" "$title" "$note" "$size" "$RESET"
         else
-            printf '    %-22s %-10s %s%8s%s\n' "$title" "$note" "$HINT" "$size" "$RESET"
+            printf '%s    %-22s %-10s %s%8s%s\n' "$PAD" "$title" "$note" "$HINT" "$size" "$RESET"
         fi
         i=$((i + 1))
     done
 
     rule
-    printf '%s %s%s\n' "$ACCENT" "$HINT_TEXT" "$RESET"
+    printf '%s%s %s%s\n' "$PAD" "$ACCENT" "$HINT_TEXT" "$RESET"
     COUNTDOWN_ROW=$((6 + MENU_N))
     countdown_line
     rule
@@ -380,9 +385,9 @@ draw_screen() {
     [ -n "$bat" ] && bat="   $bat"
     if [ -n "$STORE" ]; then
         dev=$(basename "$STORE_DEV" 2>/dev/null)
-        printf ' %s%s  %s%s%s\n' "$HINT" "$dev" "${STORE#/mnt}" "$bat" "$RESET"
+        printf '%s %s%s  %s%s%s\n' "$PAD" "$HINT" "$dev" "${STORE#/mnt}" "$bat" "$RESET"
     else
-        printf ' %sstore not found%s\n' "$HINT" "$RESET"
+        printf '%s %sstore not found%s\n' "$PAD" "$HINT" "$RESET"
     fi
     boot_status_line
 }
@@ -979,9 +984,9 @@ draw_explore() {
     rule
 
     if [ "$sel" -eq 1 ]; then
-        printf '%s  * %-54s%s\n' "$SEL" "<- back" "$RESET"
+        printf '%s%s  * %-54s%s\n' "$PAD" "$SEL" "<- back" "$RESET"
     else
-        printf '    %-54s\n' "<- back"
+        printf '%s    %-54s\n' "$PAD" "<- back"
     fi
 
     i=1
@@ -999,15 +1004,15 @@ draw_explore() {
         fi
         [ ${#label} -gt 22 ] && label=$(echo "$label" | cut -c1-22)
         if [ "$sel" -eq $((i + 1)) ]; then
-            printf '%s  * %-22s %8s %s\n' "$SEL" "$label" "$size" "$RESET"
+            printf '%s%s  * %-22s %8s %s\n' "$PAD" "$SEL" "$label" "$size" "$RESET"
         else
-            printf '    %-22s %8s\n' "$label" "$size"
+            printf '%s    %-22s %8s\n' "$PAD" "$label" "$size"
         fi
         i=$((i + 1))
     done < /run/ex.list
 
     if [ "$EX_N" -eq 0 ]; then
-        printf '%s    not found%s\n' "$WARN" "$RESET"
+        printf '%s%s    not found%s\n' "$PAD" "$WARN" "$RESET"
     fi
     rule
     printf ' %sVol+%s / %sVol-%s  select     %sPower%s  open / boot\n' \
