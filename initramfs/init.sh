@@ -49,7 +49,7 @@ BG="${ESC}[40m"
 FG="${ESC}[97m"
 TITLE="${ESC}[1;43;97m"
 SEL="${ESC}[47;30m"
-HINT="${ESC}[90m"
+HINT="${ESC}[37m"
 ACCENT="${ESC}[36m"
 WARN="${ESC}[31m"
 
@@ -362,11 +362,11 @@ draw_screen() {
         title=${titles%%|*}; titles=${titles#*|}
         note=${notes%%|*}; notes=${notes#*|}
         size=${sizes%%|*}; sizes=${sizes#*|}
-        [ ${#title} -gt 44 ] && title=$(echo "$title" | cut -c1-44)
+        [ ${#title} -gt 22 ] && title=$(echo "$title" | cut -c1-22)
         if [ "$i" -eq "$SELECTED" ]; then
-            printf '%s  * %-44s %-10s %8s          %s\n' "$SEL" "$title" "$note" "$size" "$RESET"
+            printf '%s  * %-22s %-10s %8s          %s\n' "$SEL" "$title" "$note" "$size" "$RESET"
         else
-            printf '    %-44s %-10s %s%8s%s\n' "$title" "$note" "$HINT" "$size" "$RESET"
+            printf '    %-22s %-10s %s%8s%s\n' "$title" "$note" "$HINT" "$size" "$RESET"
         fi
         i=$((i + 1))
     done
@@ -997,11 +997,11 @@ draw_explore() {
         else
             size=$(fmt_size "$sz")
         fi
-        [ ${#label} -gt 44 ] && label=$(echo "$label" | cut -c1-44)
+        [ ${#label} -gt 22 ] && label=$(echo "$label" | cut -c1-22)
         if [ "$sel" -eq $((i + 1)) ]; then
-            printf '%s  * %-44s %8s %s\n' "$SEL" "$label" "$size" "$RESET"
+            printf '%s  * %-22s %8s %s\n' "$SEL" "$label" "$size" "$RESET"
         else
-            printf '    %-44s %8s\n' "$label" "$size"
+            printf '    %-22s %8s\n' "$label" "$size"
         fi
         i=$((i + 1))
     done < /run/ex.list
