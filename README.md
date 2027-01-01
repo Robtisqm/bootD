@@ -21,7 +21,9 @@ Features:
 - `initramfs/rootfs/` — initramfs runtime tree (busybox/dropbear/kexec; see THIRD_PARTY_NOTICES.md)
 - `keyread/` — evdev key reader
 - `boot-guard/`, `boot-marker/` — protection and boot-result units
-- `build.sh` — builds `boot-launcher.img` (requires mkbootimg, cpio, gzip, python3, ARM kernel + DTB)
+- `build.sh` — builds `boot-launcher.img` (requires mkbootimg, cpio, gzip, openssl, python3, ARM kernel + DTB);
+  prompts `Set up password (root): ` (hidden, twice; or `ROOT_PASSWORD` for non-interactive builds)
+  for Drop shell/SSH, never stored in the repo
 - `flash-ssh.sh`, `flash-heimdall.sh` — flashing helpers
 - `kernel-fragment.config` — required launcher kernel options
 

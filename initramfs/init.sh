@@ -930,7 +930,7 @@ draw_debug() {
     printf '| %-62s |\n' "  RNDIS interface: ${RNDIS_IFACE:-?}"
     printf '| %-62s |\n' "  Device address:  172.16.42.1/24"
     printf '| %-62s |\n' "  SSH:             root@172.16.42.1"
-    printf '| %-62s |\n' "  Password:        set in rootfs/etc/shadow"
+    printf '| %-62s |\n' "  Password:        ********"
     printf '| %-62s |\n' "  Host:            DHCP 172.16.42.2 or static"
     rule
     printf ' %sLogs:%s /run/rndis.log  /run/dropbear.log\n' "$HINT" "$RESET"

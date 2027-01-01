@@ -22,8 +22,9 @@ S-Boot  ->  BOOT: мини-ядро 7.1.1 + initramfs-меню
   всё настраивается на карте как в GRUB.
 - **Drop shell (RNDIS)** — поднимает USB RNDIS и dropbear, затем
   локальный shell на экране планшета.
-- **Enable SSH (RNDIS)** — то же, но остаётся в меню; логин
-  `root` / пароль, заданный в `initramfs/rootfs/etc/shadow`, адрес `172.16.42.1`, клиент получает `172.16.42.2`.
+- **Enable SSH (RNDIS)** — то же, но остаётся в меню; логин `root`
+  (пароль root задаётся при сборке, см. `build.sh`), адрес
+  `172.16.42.1`, клиент получает `172.16.42.2`.
 - **Explore boot images...** — сканирует USERDATA (`mmcblk0p12`) и папки
   только при открытии, лимит 5 с на каталог. Показывает папки и образы
   с магией `ANDROID!`; образы грузятся как есть (DTB из заголовка v2,
@@ -50,13 +51,27 @@ initramfs/
 keyread/
   keyread.c            чтение кнопок из /dev/input/event*
   Makefile
-build.sh               собрать boot-launcher.img
+build.sh               собрать boot-launcher.img (пароль root — ROOT_PASSWORD или запрос)
 flash-ssh.sh           прошить по SSH (dd в /dev/mmcblk0p5)
 flash-heimdall.sh      прошить из download mode
 kernel-fragment.config обязательные опции ядра лаунчера
 ```
 
-В публичном репозитории не хранятся `artifacts/{zImage,dtb,boot-launcher.img}` и приватный ключ `initramfs/rootfs/etc/dropbear/dropbear_ed25519_host_key`. Сгенерируйте ключ `dropbearkey -t ed25519 -f ...` и задайте пароль root в `initramfs/rootfs/etc/shadow` (например, `openssl passwd -1`) перед сборкой.
+В публичном репозитории не хранятся `artifacts/{zImage,dtb,boot-launcher.img}` и приватный ключ `initramfs/rootfs/etc/dropbear/dropbear_ed25519_host_key`. Сгенерируйте ключ `dropbearkey -t ed25519 -f ...` перед сборкой.
+
+## Сборка
+
+```sh
+./build.sh                            # спросит пароль root скрыто (дважды)
+# для неинтерактивной сборки:
+ROOT_PASSWORD='...' ./build.sh
+```
+
+При запуске `./build.sh` в терминале появляется `Set up password (root): `;
+ввод не отображается, затем нужно повторить пароль. Пароль выбирает тот, кто
+собирает образ. В `initramfs/rootfs/etc/shadow` лежит заглушка с заблокированным
+root; `build.sh` подставляет SHA-512-хеш пароля только в собираемый образ.
+Пароль в репозитории не хранится.
 
 ## Как это работает
 
@@ -135,7 +150,7 @@ Rollback: полный дамп BOOT лежит в `~/Desktop/p4note_rollback/`
 В меню выбрать `Drop shell (RNDIS)` или `Enable SSH (RNDIS)`:
 
 ```sh
-ssh root@172.16.42.1      # пароль, заданный в initramfs
+ssh root@172.16.42.1      # пароль root задан при сборке образа
 ```
 
 Планшет поднимает `usb0` = `172.16.42.1/24` и DHCP `unudhcpd`
@@ -185,7 +200,7 @@ boot <цель> -c "console=tty1 ..."   # свой cmdline вместо файл
 - Recovery через PARAM проверен на железе (S-Boot сам грузит TWRP с LBA 98304).
 - **2026-12-15**: переразметка GPT из USERDATA (RECOVERY 64 МиБ, CACHE 800 МиБ, USERDATA −112 МиБ и отформатирован начисто по решению владельца); планшет ребутнут и работает (pmOS на новой GPT). Store лаунчера на USERDATA стёрт — первый Explore переиндексирует, флаг debug-ssh и копия образа в `/ud` пропали (образ лежит на ПК и в stage `userdata.img` на SD, md5 `3f4a5e4e…`). Вход в Recovery через меню после переразметки ещё не перепроверен.
   Разбор заголовков boot.img v0/v1/v2 и DTB из хвоста zImage — на реальных образах.
-- Dropbear и unudhcpd проверены под qemu (пароль из initramfs, musl-линковка).
+- Dropbear и unudhcpd проверены под qemu (пароль root из сборки, musl-линковка).
 - Arch-образ через Explore грузится на железе (DTB из хвоста zImage, zend-оффсет); CLI `boot` проверен в лаунчер-шелле.
 - Android `.img` через Explore — чёрный экран даже с диагностическим `console=tty1 loglevel=7` (текущий образ `65102f52…`); причина уточняется (S-Boot cmdline/ATAGS).
 - Образ 1.25A: 7 004 160 Б, sha256 `65102f52…` (лимит 7 864 320 Б). **Прошит на устройство,
